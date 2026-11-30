@@ -1,0 +1,68 @@
+name: TunnelMX OpenWrt package
+run-name: LAN Relay package ${{ inputs.job_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Build request ID (24 lowercase hexadecimal characters)
+        required: true
+      server_url:
+        description: Public HTTPS origin
+        required: true
+      openwrt_version:
+        description: OpenWrt series
+        required: true
+        type: choice
+        options: ["24.10", "25.12"]
+      target:
+        description: OpenWrt target
+        required: true
+        type: choice
+        options: [x86-64, armsr-armv8]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LANRELAY_PACKAGE_JOB: ${{ inputs.job_id }}
+      LANRELAY_PACKAGE_SERVER: ${{ inputs.server_url }}
+      LANRELAY_PACKAGE_VERSION: ${{ inputs.openwrt_version }}
+      LANRELAY_PACKAGE_TARGET: ${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Select and validate target
+        id: target
+        run: |
+          case "$LANRELAY_PACKAGE_TARGET" in
+            x86-64) echo "arch=amd64" >> "$GITHUB_OUTPUT" ;;
+            armsr-armv8) echo "arch=arm64" >> "$GITHUB_OUTPUT" ;;
+            *) exit 2 ;;
+          esac
+          [[ "$LANRELAY_PACKAGE_JOB" =~ ^[a-f0-9]{24}$ ]]
+      - uses: actions/cache@v4
+        id: binary
+        with:
+          path: .package-cache/lanrelay
+          key: lanrelay-static-${{ steps.target.outputs.arch }}-${{ hashFiles('*.go', 'go.mod', 'go.sum') }}
+      - name: Cross-compile Agent when binary is absent
+        if: steps.binary.outputs.cache-hit != 'true'
+        env:
+          GOARCH: ${{ steps.target.outputs.arch }}
+        run: |
+          mkdir -p .package-cache
+          CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
+      - name: Generate OpenWrt package
+        run: scripts/package-container.sh .package-cache/lanrelay package-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lanrelay-${{ inputs.job_id }}
+          path: package-output/lanrelay*
+          if-no-files-found: error
+          retention-days: 7

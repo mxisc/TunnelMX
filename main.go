@@ -1,0 +1,180 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/hashicorp/yamux"
+	"golang.org/x/crypto/bcrypt"
+)
+
+const loginLifetime = 8 * time.Hour
+const internal = "/.lanrelay/"
+
+var labelRE = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if len(os.Args) < 2 {
+		log.Fatal("usage: lanrelay init|serve|agent [options]")
+	}
+	var err error
+	switch os.Args[1] {
+	case "init":
+		err = initialize(os.Args[2:])
+	case "serve":
+		err = serve(ctx, os.Args[2:])
+	case "agent":
+		err = runAgent(ctx, os.Args[2:])
+	default:
+		err = fmt.Errorf("unknown command %q", os.Args[1])
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func initialize(args []string) error {
+	flags := flag.NewFlagSet("init", flag.ContinueOnError)
+	file := flags.String("state", "lanrelay.json", "state file")
+	admin := flags.String("admin", "", "control panel hostname")
+	domain := flags.String("domain", "", "base domain for wildcard resource hostnames")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	*admin, *domain = strings.ToLower(*admin), strings.ToLower(*domain)
+	if !validDomain(*admin) || !validDomain(*domain) || *admin == *domain || strings.HasSuffix(*admin, "."+*domain) {
+		return errors.New("use valid DNS names and place the admin hostname outside the wildcard namespace")
+	}
+	adminPassword := os.Getenv("LANRELAY_ADMIN_PASSWORD")
+	viewerPassword := os.Getenv("LANRELAY_VIEWER_PASSWORD")
+	if len(adminPassword) < 12 || len(viewerPassword) < 12 || len(adminPassword) > 72 || len(viewerPassword) > 72 || adminPassword == viewerPassword {
+		return errors.New("set distinct LANRELAY_ADMIN_PASSWORD and LANRELAY_VIEWER_PASSWORD values of 12–72 bytes")
+	}
+	adminHash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	viewerHash, err := bcrypt.GenerateFromPassword([]byte(viewerPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return createState(*file, state{
+		Admin: *admin, Domain: *domain, AdminHash: string(adminHash), ViewerHash: string(viewerHash),
+		Devices: map[string]device{}, Routes: map[string]route{},
+	})
+}
+
+func serve(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	path := flags.String("state", "lanrelay.json", "state file")
+	listen := flags.String("listen", "127.0.0.1:8080", "HTTP listener behind the TLS gateway")
+	cert := flags.String("cert", "", "TLS certificate covering the panel and wildcard")
+	key := flags.String("key", "", "TLS private key")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if (*cert == "") != (*key == "") {
+		return errors.New("configure both -cert and -key")
+	}
+	if *cert == "" {
+		host, _, err := net.SplitHostPort(*listen)
+		ip := net.ParseIP(host)
+		if err != nil || ip == nil || !ip.IsLoopback() {
+			return errors.New("plaintext HTTP may only listen on a loopback IP")
+		}
+	}
+	app, err := loadApp(*path)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{
+		Addr: *listen, Handler: app, ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,
+	}
+	go func() {
+		<-ctx.Done()
+		app.closeTunnels()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	if *cert != "" {
+		err = server.ListenAndServeTLS(*cert, *key)
+	} else {
+		err = server.ListenAndServe()
+	}
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func validDomain(host string) bool {
+	if len(host) > 253 || !strings.Contains(host, ".") || net.ParseIP(host) != nil {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if !labelRE.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func targetURL(raw string) (*url.URL, error) {
+	target, err := url.Parse(raw)
+	if err != nil || (target.Scheme != "http" && target.Scheme != "https") ||
+		target.User != nil || (target.Path != "" && target.Path != "/") ||
+		target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
+		return nil, errors.New("target must be an HTTP(S) origin, for example http://192.168.1.10:5000")
+	}
+	ip, err := netip.ParseAddr(target.Hostname())
+	if err != nil || ip.Zone() != "" || (!ip.Unmap().IsPrivate() && !ip.Unmap().IsLoopback()) {
+		return nil, errors.New("target must use a private or loopback IP address")
+	}
+	if port := target.Port(); port != "" {
+		if _, err := netip.ParseAddrPort(net.JoinHostPort(ip.String(), port)); err != nil || port == "0" {
+			return nil, errors.New("invalid target port")
+		}
+	}
+	return target, nil
+}
+
+func secret() string {
+	var seed [32]byte
+	if _, err := rand.Read(seed[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(seed[:])
+}
+
+func digest(s string) string {
+	value := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(value[:])
+}
+
+func muxConfig() *yamux.Config {
+	config := yamux.DefaultConfig()
+	config.KeepAliveInterval = 15 * time.Second
+	config.ConnectionWriteTimeout = 10 * time.Second
+	config.StreamOpenTimeout = 10 * time.Second
+	return config
+}
