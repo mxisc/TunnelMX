@@ -17,16 +17,16 @@ mkdir -p "$2"
 output=$(cd "$2" && pwd -P)
 staging=$(mktemp -d "$output/.lanrelay-stage.XXXXXX")
 trap 'rm -rf "$staging"' EXIT
-mkdir -p "$staging/recipe" "$staging/bin"
+mkdir -p "$staging/recipe" "$staging/export"
 chmod 755 "$staging" "$staging/recipe"
-chmod 777 "$staging/bin"
+chmod 777 "$staging/export"
 cp -R "$root/packaging/openwrt/." "$staging/recipe/"
 cp "$1" "$staging/recipe/files/lanrelay"
 chmod 755 "$staging/recipe/files/lanrelay"
 python3 "$root/scripts/package-bootstrap.py" "$staging/recipe/files/bootstrap.json"
 docker run --rm --platform linux/amd64 \
   --mount "type=bind,source=$staging/recipe,target=/recipe,readonly" \
-  --mount "type=bind,source=$staging/bin,target=/builder/bin" \
+  --mount "type=bind,source=$staging/export,target=/export" \
   "ghcr.io/openwrt/sdk:$target-openwrt-$version" sh -ec '
     test -f /recipe/Makefile
     if [ ! -d scripts ]; then ./setup.sh; fi
@@ -34,10 +34,11 @@ docker run --rm --platform linux/amd64 \
     cp -R /recipe/. package/lanrelay/
     make defconfig
     make package/lanrelay/compile CONFIG_PACKAGE_lanrelay=m V=s
-  '
-package=$(find "$staging/bin" -type f -name "lanrelay*.$extension")
-if [ ! -f "$package" ]; then
-  echo "Expected one OpenWrt installation package" >&2
-  exit 2
-fi
-cp "$package" "$2/lanrelay-openwrt-$version-$target.$extension"
+    package=$(find bin -type f -name "lanrelay*.$1")
+    if [ ! -f "$package" ]; then
+      echo "Expected one OpenWrt installation package" >&2
+      exit 2
+    fi
+    cp "$package" "/export/package.$1"
+  ' sh "$extension"
+cp "$staging/export/package.$extension" "$output/lanrelay-openwrt-$version-$target.$extension"

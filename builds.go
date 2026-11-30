@@ -366,7 +366,9 @@ func (b *buildService) artifactFile(ctx context.Context, id int64, ext string) (
 	if err != nil {
 		return "", nil, err
 	}
-	download, err := b.client.Do(req)
+	downloadClient := *b.client
+	downloadClient.Timeout = 3 * time.Minute
+	download, err := downloadClient.Do(req)
 	if err != nil {
 		return "", nil, err
 	}
