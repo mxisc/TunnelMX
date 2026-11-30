@@ -1,0 +1,17 @@
+openwrt|x86-64|x86 / 64 位|linux|amd64|
+openwrt|armsr-armv8|ARM SystemReady / ARMv8|linux|arm64|
+openwrt|mediatek-filogic|MediaTek Filogic|linux|arm64|
+openwrt|rockchip-armv8|Rockchip ARMv8|linux|arm64|
+openwrt|bcm27xx-bcm2711|Raspberry Pi 4 / BCM2711|linux|arm64|
+openwrt|qualcommax-ipq807x|Qualcomm IPQ807x|linux|arm64|
+openwrt|ramips-mt7621|MediaTek MT7621|linux|mipsle|
+openwrt|ath79-generic|Atheros ATH79 Generic|linux|mips|
+desktop|windows-amd64|Windows · x86-64|windows|amd64|
+desktop|windows-arm64|Windows · ARM64|windows|arm64|
+desktop|darwin-amd64|macOS · Intel|darwin|amd64|
+desktop|darwin-arm64|macOS · Apple Silicon|darwin|arm64|
+desktop|linux-amd64|Linux · x86-64|linux|amd64|
+desktop|linux-arm64|Linux · ARM64|linux|arm64|
+desktop|linux-arm|Linux · ARMv7|linux|arm|7
+desktop|linux-mips|Linux · MIPS|linux|mips|
+desktop|linux-mipsle|Linux · MIPSLE|linux|mipsle|

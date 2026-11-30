@@ -80,7 +80,7 @@ logread -e lanrelay
 | `LANRELAY_GITHUB_REF` | 要构建的分支或标签，默认 `main` |
 | `LANRELAY_GITHUB_TOKEN` | 对该仓库具有 Actions 写权限的细粒度访问令牌 |
 
-配置生效后，在后台 **OpenWrt 安装包**选固件系列和设备目标。支持 OpenWrt 24.10（IPK）、25.12（APK），以及 x86/64 与 ARM SystemReady/ARMv8 两个目标。ARMv8 路由器需要确认固件目标确为 `armsr/armv8`。发起后点「刷新状态」。构建成功后点「下载安装包」。后台直接返回包文件，产物保留七天。
+配置生效后，打开 **客户端安装包**。OpenWrt 24.10 生成 IPK，25.12 生成 APK，按软路由显示的固件目标选择。Windows、macOS 和 Linux 选择系统及架构后下载 ZIP，解压后运行 `start.cmd` 或 `./start.sh` 即可登记。包内带当前 Server 地址。发起后点「刷新状态」，构建成功后可直接下载安装包，产物保留七天。
 
 工作流按源码和 CPU 架构缓存编译好的静态 Agent，只在没有匹配缓存时编译。打包始终在 GitHub runner 使用 OpenWrt SDK 完成。公网 Server 只向 GitHub 传当前 HTTPS 管理域名、固件系列、设备目标和任务 ID，后台下载时从对应的 ZIP 提取单个安装包。
 

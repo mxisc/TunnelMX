@@ -1,4 +1,4 @@
-name: TunnelMX OpenWrt package
+name: TunnelMX client packages
 run-name: LAN Relay package ${{ inputs.job_id }}
 on:
   workflow_dispatch:
@@ -10,15 +10,13 @@ on:
         description: Public HTTPS origin
         required: true
       openwrt_version:
-        description: OpenWrt series
+        description: Package type (24.10, 25.12, or desktop)
         required: true
-        type: choice
-        options: ["24.10", "25.12"]
+        type: string
       target:
-        description: OpenWrt target
+        description: Platform target from package-targets.tsv
         required: true
-        type: choice
-        options: [x86-64, armsr-armv8]
+        type: string
 
 permissions:
   contents: read
@@ -40,26 +38,30 @@ jobs:
       - name: Select and validate target
         id: target
         run: |
-          case "$LANRELAY_PACKAGE_TARGET" in
-            x86-64) echo "arch=amd64" >> "$GITHUB_OUTPUT" ;;
-            armsr-armv8) echo "arch=arm64" >> "$GITHUB_OUTPUT" ;;
-            *) exit 2 ;;
-          esac
           [[ "$LANRELAY_PACKAGE_JOB" =~ ^[a-f0-9]{24}$ ]]
+          scripts/package-target.sh >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         id: binary
         with:
           path: .package-cache/lanrelay
-          key: lanrelay-static-${{ steps.target.outputs.arch }}-${{ hashFiles('*.go', 'go.mod', 'go.sum') }}
+          key: tunnelmx-static-${{ steps.target.outputs.os }}-${{ steps.target.outputs.arch }}-${{ steps.target.outputs.arm }}-${{ hashFiles('*.go', 'go.mod', 'go.sum', 'package-targets.tsv') }}
       - name: Cross-compile Agent when binary is absent
         if: steps.binary.outputs.cache-hit != 'true'
         env:
+          GOOS: ${{ steps.target.outputs.os }}
           GOARCH: ${{ steps.target.outputs.arch }}
+          GOARM: ${{ steps.target.outputs.arm }}
+          GOMIPS: softfloat
         run: |
           mkdir -p .package-cache
-          CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
-      - name: Generate OpenWrt package
-        run: scripts/package-container.sh .package-cache/lanrelay package-output
+          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
+      - name: Generate client package
+        run: |
+          if [[ "$LANRELAY_PACKAGE_VERSION" == desktop ]]; then
+            scripts/package-desktop.sh .package-cache/lanrelay package-output
+          else
+            scripts/package-container.sh .package-cache/lanrelay package-output
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: lanrelay-${{ inputs.job_id }}

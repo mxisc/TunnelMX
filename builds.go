@@ -72,10 +72,6 @@ func configuredBuildService(settings *pipelineSettings) *buildService {
 	}
 }
 
-func validBuild(version, target string) bool {
-	return (version == "24.10" || version == "25.12") && (target == "x86-64" || target == "armsr-armv8")
-}
-
 func (b *buildService) request(ctx context.Context, method, endpoint string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, b.base+"/repos/"+b.repo+"/actions/"+endpoint, body)
 	if err != nil {
@@ -311,8 +307,11 @@ func (a *app) downloadBuild(w http.ResponseWriter, r *http.Request, service *bui
 		return
 	}
 	ext := ".ipk"
-	if job.Version == "25.12" {
+	switch job.Version {
+	case "25.12":
 		ext = ".apk"
+	case "desktop":
+		ext = ".zip"
 	}
 	name, content, err := service.packageFile(r.Context(), run.ID, job.ID, ext)
 	if err != nil {

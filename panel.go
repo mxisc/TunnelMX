@@ -211,7 +211,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-var views = template.Must(template.New("pages").Parse(viewsHTML))
+var views = template.Must(template.New("pages").Funcs(template.FuncMap{"packageTargets": packageTargets, "buildLabel": buildLabel}).Parse(viewsHTML))
 
 func render(w http.ResponseWriter, name string, value page) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

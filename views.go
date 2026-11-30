@@ -53,13 +53,17 @@ input,select,.suffix{height:41px;border:1px solid var(--border);border-radius:9p
 <label class="grow">内网服务地址<input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label><button class="btn primary" name="action" value="route-save">保存映射</button></form></div>{{end}}
 <div class="list">{{range .Routes}}<div class="row"><div class="row-name"><b><a href="https://{{.Hostname}}">{{.Hostname}}</a></b><small>{{.Device}} · {{.Target}}</small></div>
 <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="btn secondary compact danger" name="action" value="route-delete">删除映射</button></form></div>{{else}}<p class="empty">{{if .Approved}}暂无映射{{else}}设备获批后可以添加映射。{{end}}</p>{{end}}</div></section>
-<section class="card" id="packages"><div class="card-title"><h2>OpenWrt 安装包</h2><form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary compact" name="action" value="refresh-packages">刷新状态</button></form></div>
+<section class="card" id="packages"><div class="card-title"><h2>客户端安装包</h2><form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary compact" name="action" value="refresh-packages">刷新状态</button></form></div>
 <div class="card-body">{{if .BuildReady}}<form class="fields" method="post" action="/.lanrelay/build">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><label>固件系列<select name="version"><option>24.10</option><option>25.12</option></select></label>
-<label>设备目标<select name="target"><option value="x86-64">x86 / 64 位</option><option value="armsr-armv8">ARM SystemReady / ARMv8</option></select></label><button class="btn primary">生成安装包</button></form>
+<label>设备目标<select name="target">{{range packageTargets "openwrt"}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label><button class="btn primary">生成 OpenWrt 包</button></form>
+<form class="fields" method="post" action="/.lanrelay/build" style="margin-top:14px">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="desktop">
+<label>系统和架构<select name="target">{{range packageTargets "desktop"}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select></label>
+<button class="btn primary">生成客户端 ZIP</button></form>
 <p class="muted note">安装包预置 Server 地址。设备安装后自动登记，批准后方可转发。</p>
 {{else}}<p class="setup">GitHub Actions 尚未配置。<a href="#pipeline">配置流水线</a>后即可生成安装包。</p>{{end}}</div>
-<div class="list">{{range .Builds}}<div class="row"><div class="row-name"><b>OpenWrt {{.Version}} · {{.Target}}</b><small>{{.Created.Format "2006-01-02 15:04 UTC"}} · {{.Status}}</small></div>
+<div class="list">{{range .Builds}}<div class="row"><div class="row-name"><b>{{buildLabel .Version .Target}}</b><small>{{.Created.Format "2006-01-02 15:04 UTC"}} · {{.Status}}</small></div>
 <div class="row-actions">{{if .RunURL}}<a class="btn secondary compact" href="{{.RunURL}}">流水线</a>{{end}}{{if .Download}}<a class="btn primary compact" href="/.lanrelay/build?id={{.ID}}">下载安装包</a>{{end}}</div></div>
 {{else}}<p class="empty">暂无打包任务</p>{{end}}</div></section>
 <section class="card" id="pipeline"><div class="card-title"><h2>流水线设置</h2>{{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}</div>
