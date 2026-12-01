@@ -2,7 +2,6 @@ package main
 
 import (
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"html/template"
 	"log"
@@ -10,11 +9,13 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type deviceRow struct {
-	ID, Name, Review string
-	Online           bool
+	ID, Name, Review, Version, Platform string
+	Online                              bool
 }
 
 type routeRow struct {
@@ -22,13 +23,31 @@ type routeRow struct {
 }
 
 type page struct {
-	BuildReady                bool
-	BuildRepo, BuildRef       string
-	Builds                    []buildRow
-	Online, Pending, Approved int
-	Hostname, CSRF, Domain    string
-	Devices                   []deviceRow
-	Routes                    []routeRow
+	LegacyPassword                                     bool
+	AuthSalt, AuthNonce                                string
+	LoginError                                         string
+	GuestPassword                                      bool
+	GuestMethods                                       []socialOption
+	Guests                                             []guestRow
+	GuestNext, GuestRetry, GuestReference              string
+	SetupAdmin, SetupDomain, SetupError, SetupLoginURL string
+	BuildReady, PasswordUpdated                        bool
+	BuildRepo, BuildRef, BuildAccelerator              string
+	Builds                                             []buildRow
+	CurrentVersion, CurrentPlatform                    string
+	UpdateEnabled, UpdateAutoCheck, UpdateAllowServer  bool
+	UpdateInterval                                     int
+	UpdateChannel, UpdateManifestURL, UpdatePublicKey  string
+	UpdateProxy, UpdateNotice                          string
+	UpdateLatestVersion, UpdateLatestNotes             string
+	UpdateCheckedAt, UpdateLastError                   string
+	UpdatePlatforms                                    []string
+	UpdateServerReady                                  bool
+	Online, Pending, Approved, Rejected                int
+	PendingGuests, EnabledMethods                      int
+	Hostname, CSRF, Domain                             string
+	Devices                                            []deviceRow
+	Routes                                             []routeRow
 }
 
 func (a *app) panel(w http.ResponseWriter, r *http.Request) {
@@ -38,39 +57,152 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	adminHash := a.data.AdminHash
 	a.mu.Unlock()
 
+	if r.Method == http.MethodGet && r.URL.Query().Get("fragment") == "package-jobs" {
+		if !signedIn {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		a.mu.Lock()
+		jobs, service := maps.Clone(a.data.Builds), a.build
+		a.mu.Unlock()
+		render(w, "package-jobs", page{CSRF: digest(id), Builds: buildRows(r.Context(), jobs, service)})
+		return
+	}
+
 	if r.Method == http.MethodGet && !signedIn {
-		render(w, "login", page{})
+		nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
+		render(w, "login", page{LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce})
 		return
 	}
 	if r.Method == http.MethodGet {
 		a.mu.Lock()
-		view := page{CSRF: digest(id), Domain: a.domain}
+		changeNonce, changeSalt := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
+		view := page{
+			LegacyPassword:  legacyPassword(adminHash),
+			AuthSalt:        changeSalt,
+			AuthNonce:       changeNonce,
+			CSRF:            digest(id),
+			Domain:          a.domain,
+			PasswordUpdated: r.URL.Query().Get("password") == "updated",
+			CurrentVersion:  appVersion,
+			CurrentPlatform: currentPlatformKey(),
+			UpdateNotice:    r.URL.Query().Get("update"),
+		}
 		for key, value := range a.data.Devices {
-			session := a.tunnels[key]
-			online := session != nil && !session.IsClosed()
-			view.Devices = append(view.Devices, deviceRow{key, value.Name, value.Review, online})
+			tunnel := a.tunnels[key]
+			online := tunnel != nil && tunnel.session != nil && !tunnel.session.IsClosed()
+			var ver, plat string
+			if online {
+				ver, plat = tunnel.version, tunnel.platform
+			}
+			view.Devices = append(view.Devices, deviceRow{key, value.Name, value.Review, ver, plat, online})
 			if online {
 				view.Online++
 			}
-			if value.Review == "" {
+			switch value.Review {
+			case "":
 				view.Approved++
-			}
-			if value.Review == "pending" {
+			case "pending":
 				view.Pending++
+			case "rejected":
+				view.Rejected++
 			}
 		}
 		for key, value := range a.data.Routes {
 			view.Routes = append(view.Routes, routeRow{key, a.data.Devices[value.Device].Name, value.Target})
 		}
+		view.GuestPassword = !a.data.DisableGuestPassword
+		if view.GuestPassword {
+			view.EnabledMethods++
+		}
+		view.GuestMethods = a.guestMethods(true)
+		for _, method := range view.GuestMethods {
+			if method.Enabled {
+				view.EnabledMethods++
+			}
+		}
+		for key, account := range a.data.Guests {
+			if provider, ok := findSocialProvider(account.Provider); ok {
+				view.Guests = append(view.Guests, guestRow{key, provider.Name, account.Name, account.Status})
+				if account.Status == "pending" {
+					view.PendingGuests++
+				}
+			}
+		}
 		jobs := maps.Clone(a.data.Builds)
 		service := a.build
+		uCfg := a.effectiveUpdateSettings()
+		uCache := a.updateState
 		a.mu.Unlock()
+		view.UpdateEnabled = uCfg.Enabled
+		view.UpdateAutoCheck = uCfg.AutoCheck
+		view.UpdateAllowServer = uCfg.AllowServerUpdate
+		view.UpdateInterval = uCfg.CheckIntervalMins
+		view.UpdateChannel = uCfg.Channel
+		view.UpdateManifestURL = uCfg.ManifestURL
+		view.UpdatePublicKey = uCfg.PublicKey
+		view.UpdateProxy = uCfg.DownloadProxy
+		if !uCache.CheckedAt.IsZero() {
+			view.UpdateCheckedAt = uCache.CheckedAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		view.UpdateLastError = uCache.LastError
+		if uCache.Manifest != nil {
+			view.UpdateLatestVersion = uCache.Manifest.Version
+			view.UpdateLatestNotes = uCache.Manifest.Notes
+			for plat := range uCache.Manifest.Artifacts {
+				view.UpdatePlatforms = append(view.UpdatePlatforms, plat)
+			}
+			sort.Strings(view.UpdatePlatforms)
+			_, hasServerArt := uCache.Manifest.Artifacts[currentPlatformKey()]
+			view.UpdateServerReady = uCfg.Enabled && uCfg.AllowServerUpdate && hasServerArt && uCache.Manifest.Version != "" && uCache.Manifest.Version != appVersion
+		}
 		view.BuildRef = "main"
 		if service != nil {
-			view.BuildReady, view.BuildRepo, view.BuildRef = true, service.repo, service.ref
+			view.BuildReady, view.BuildRepo, view.BuildRef, view.BuildAccelerator = true, service.repo, service.ref, service.accelerator
 		}
 		view.Builds = buildRows(r.Context(), jobs, service)
-		sort.Slice(view.Devices, func(i, j int) bool { return view.Devices[i].Name < view.Devices[j].Name })
+		guestRank := func(status string) int {
+			switch status {
+			case "pending":
+				return 0
+			case "approved":
+				return 1
+			default:
+				return 2
+			}
+		}
+		sort.Slice(view.Guests, func(i, j int) bool {
+			ri, rj := guestRank(view.Guests[i].Status), guestRank(view.Guests[j].Status)
+			if ri != rj {
+				return ri < rj
+			}
+			if view.Guests[i].Name != view.Guests[j].Name {
+				return view.Guests[i].Name < view.Guests[j].Name
+			}
+			return view.Guests[i].ID < view.Guests[j].ID
+		})
+		deviceRank := func(d deviceRow) int {
+			switch {
+			case d.Review == "pending":
+				return 0
+			case d.Review == "" && d.Online:
+				return 1
+			case d.Review == "":
+				return 2
+			default:
+				return 3
+			}
+		}
+		sort.Slice(view.Devices, func(i, j int) bool {
+			ri, rj := deviceRank(view.Devices[i]), deviceRank(view.Devices[j])
+			if ri != rj {
+				return ri < rj
+			}
+			if view.Devices[i].Name != view.Devices[j].Name {
+				return view.Devices[i].Name < view.Devices[j].Name
+			}
+			return view.Devices[i].ID < view.Devices[j].ID
+		})
 		sort.Slice(view.Routes, func(i, j int) bool { return view.Routes[i].Hostname < view.Routes[j].Hostname })
 		render(w, "panel", view)
 		return
@@ -83,14 +215,33 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !signedIn {
-		if !a.password(w, adminHash, r.PostForm.Get("password")) {
+		status, result := a.checkLoginPassword(r, "login:admin", adminHash, r.PostForm.Get("password"))
+		if status != 0 {
+			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
+			renderStatus(w, "login", page{LoginError: result, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, status)
 			return
 		}
+		upgraded := result
 		a.mu.Lock()
+		if adminHash != a.data.AdminHash {
+			latestHash := a.data.AdminHash
+			nonce, salt := a.issueChallengeLocked("login:admin", latestHash, loginChallengeLifetime)
+			a.mu.Unlock()
+			renderStatus(w, "login", page{LoginError: "密码已变更，请重新登录", LegacyPassword: legacyPassword(latestHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusUnauthorized)
+			return
+		}
+		if upgraded != "" {
+			data := a.data
+			data.AdminHash = upgraded
+			if err := a.save(data); err != nil {
+				log.Printf("migrate admin password: %v", err)
+			}
+		}
 		id = a.issue("admin", loginLifetime)
 		a.mu.Unlock()
 		if id == "" {
-			http.Error(w, "请稍后重试", http.StatusServiceUnavailable)
+			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
+			renderStatus(w, "login", page{LoginError: "请稍后重试", LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusServiceUnavailable)
 			return
 		}
 		setSession(w, id)
@@ -99,6 +250,15 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	}
 	if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(digest(id))) != 1 {
 		http.Error(w, "表单已失效", http.StatusForbidden)
+		return
+	}
+	if r.PostForm.Get("action") == "password-change" {
+		a.changePassword(w, r, id)
+		return
+	}
+	switch r.PostForm.Get("action") {
+	case "update-check", "update-push-device", "update-push-all", "update-server":
+		a.handleUpdateAction(w, r, id)
 		return
 	}
 	a.mutate(w, r, id)
@@ -115,13 +275,19 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	data.Devices = maps.Clone(data.Devices)
 	data.Routes = maps.Clone(data.Routes)
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
-	var config *agentConfig
 	var revoke string
+	location := "/"
 	var err error
 
 	switch r.PostForm.Get("action") {
+	case "guest-password", "guest-provider", "guest-approve", "guest-deny", "guest-delete":
+		a.updateGuestSettings(w, r)
+		return
 	case "pipeline-save":
 		a.savePipeline(w, r)
+		return
+	case "update-save":
+		a.saveUpdateSettings(w, r)
 		return
 	case "refresh-devices":
 		http.Redirect(w, r, "/#devices", http.StatusSeeOther)
@@ -131,18 +297,23 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		return
 	case "logout":
 		delete(a.tickets, sessionID)
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true})
+		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
-	case "device-add":
-		name := strings.TrimSpace(r.PostForm.Get("name"))
-		if name == "" || len(name) > 100 {
-			err = errors.New("请输入有效的设备名称")
+	case "device-rename":
+		entry, exists := data.Devices[deviceID]
+		if !exists || entry.Review == "rejected" {
+			err = errors.New("设备不存在或已吊销")
 			break
 		}
-		deviceID, token := secret()[:24], secret()
-		data.Devices[deviceID] = device{Name: name, Hash: digest(token)}
-		config = &agentConfig{Server: "https://" + a.admin, Device: deviceID, Token: token}
+		name := strings.TrimSpace(r.PostForm.Get("name"))
+		if name == "" || utf8.RuneCountInString(name) > 100 || !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+			err = errors.New("请输入 1–100 个字符的设备名称")
+			break
+		}
+		entry.Name = name
+		data.Devices[deviceID] = entry
+		location = "/#devices"
 	case "device-approve", "device-reject":
 		entry, exists := data.Devices[deviceID]
 		if !exists || entry.Review != "pending" {
@@ -165,6 +336,19 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			}
 		}
 		revoke = deviceID
+	case "device-purge":
+		entry, exists := data.Devices[deviceID]
+		if !exists || entry.Review != "rejected" {
+			err = errors.New("仅可移除已拒绝或已吊销的设备")
+			break
+		}
+		delete(data.Devices, deviceID)
+		location = "/#devices"
+	case "build-delete":
+		jobID := r.PostForm.Get("build")
+		data.Builds = maps.Clone(data.Builds)
+		delete(data.Builds, jobID)
+		location = "/#packages"
 	case "route-save":
 		if !labelRE.MatchString(hostname) {
 			err = errors.New("请输入一个有效的子域名标签")
@@ -200,23 +384,36 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	}
 	if tunnel := a.tunnels[revoke]; tunnel != nil {
 		delete(a.tunnels, revoke)
-		go tunnel.Close()
+		go tunnel.close()
 	}
-	if config != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Content-Disposition", "attachment; filename=agent.json")
-		_ = json.NewEncoder(w).Encode(config)
-		return
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
-var views = template.Must(template.New("pages").Funcs(template.FuncMap{"packageTargets": packageTargets, "buildLabel": buildLabel}).Parse(viewsHTML))
+func initial(value string) string {
+	for _, r := range strings.TrimSpace(value) {
+		return string(r)
+	}
+	return "?"
+}
+
+var views = template.Must(template.New("pages").Funcs(template.FuncMap{
+	"packageTargets": packageTargets,
+	"buildLabel":     buildLabel,
+	"initial":        initial,
+	"hasPrefix":      strings.HasPrefix,
+}).Parse(viewsHTML))
 
 func render(w http.ResponseWriter, name string, value page) {
+	renderStatus(w, name, value, 0)
+}
+
+func renderStatus(w http.ResponseWriter, name string, value page, status int) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Same-origin form submissions must retain their Origin header.
 	w.Header().Set("Referrer-Policy", "same-origin")
+	if status != 0 {
+		w.WriteHeader(status)
+	}
 	if err := views.ExecuteTemplate(w, name, value); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
@@ -225,9 +422,10 @@ func render(w http.ResponseWriter, name string, value page) {
 // savePipeline runs under a.mu after the admin session and CSRF checks.
 func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	config := pipelineSettings{
-		Repo:  strings.TrimSpace(r.PostForm.Get("repo")),
-		Ref:   strings.TrimSpace(r.PostForm.Get("ref")),
-		Token: strings.TrimSpace(r.PostForm.Get("token")),
+		Repo:        strings.TrimSpace(r.PostForm.Get("repo")),
+		Ref:         strings.TrimSpace(r.PostForm.Get("ref")),
+		Token:       strings.TrimSpace(r.PostForm.Get("token")),
+		Accelerator: strings.TrimSpace(r.PostForm.Get("accelerator")),
 	}
 	if config.Ref == "" {
 		config.Ref = "main"
@@ -242,6 +440,10 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := a.data
+	if !validAccelerator(config.Accelerator) {
+		http.Error(w, "GitHub 加速链接必须是 HTTPS 地址，并包含一个 {url}。", http.StatusBadRequest)
+		return
+	}
 	data.Pipeline = &config
 	if err := a.save(data); err != nil {
 		log.Printf("save pipeline settings: %v", err)

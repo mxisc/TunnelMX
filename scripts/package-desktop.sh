@@ -8,6 +8,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 test "${LANRELAY_PACKAGE_VERSION:-}" = desktop
 "$root/scripts/package-target.sh" >/dev/null
 target=$LANRELAY_PACKAGE_TARGET
+name=$target
+if [ "$name" = linux-arm ]; then name=linux-armv7; fi
 mkdir -p "$2"
 output=$(cd "$2" && pwd -P)
 staging=$(mktemp -d "$output/.lanrelay-stage.XXXXXX")
@@ -30,4 +32,4 @@ python3 "$root/scripts/package-bootstrap.py" "$staging/bootstrap.json"
   cd "$staging"
   zip -q "$staging/package.zip" ./*
 )
-mv "$staging/package.zip" "$output/lanrelay-$target.zip"
+mv "$staging/package.zip" "$output/TunnelMX-$name.zip"

@@ -56,15 +56,19 @@ jobs:
           mkdir -p .package-cache
           CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
       - name: Generate client package
+        id: package
         run: |
           if [[ "$LANRELAY_PACKAGE_VERSION" == desktop ]]; then
             scripts/package-desktop.sh .package-cache/lanrelay package-output
           else
             scripts/package-container.sh .package-cache/lanrelay package-output
           fi
-      - uses: actions/upload-artifact@v4
+          packages=(package-output/TunnelMX-*)
+          [[ ${#packages[@]} -eq 1 && -f "${packages[0]}" ]]
+          echo "path=${packages[0]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
         with:
-          name: lanrelay-${{ inputs.job_id }}
-          path: package-output/lanrelay*
+          path: ${{ steps.package.outputs.path }}
+          archive: false
           if-no-files-found: error
           retention-days: 7

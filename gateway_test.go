@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -94,16 +93,30 @@ func TestGatewayLifecycle(t *testing.T) {
 	}
 	login := request("POST", admin, "/", "", url.Values{"password": {"test-admin-password"}})
 	status(login, 303)
+	migrated, err := loadApp(path)
+	if err != nil || !strings.HasPrefix(migrated.data.AdminHash, passwordVerifierPrefix) {
+		t.Fatal("legacy admin password was not migrated", err)
+	}
+	status(request("POST", admin, "/", "", url.Values{"password": {"test-admin-password"}}), 303)
 	adminSession := login.Cookies()[0].Value
 	csrf := digest(adminSession)
-	created := request("POST", admin, "/", adminSession, url.Values{
-		"action": {"device-add"}, "name": {"test router"}, "csrf": {csrf},
-	})
-	status(created, 200)
-	var config agentConfig
-	if err := json.NewDecoder(created.Body).Decode(&config); err != nil {
+	config := agentConfig{Server: gateway.URL, Device: secret()[:24], Token: secret()}
+	enrollRequest, err := http.NewRequest(http.MethodPost, gateway.URL+internal+"enroll", strings.NewReader(`{"name":"test router"}`))
+	if err != nil {
 		t.Fatal(err)
 	}
+	enrollRequest.Host = admin
+	enrollRequest.Header.Set("X-Lanrelay-Device", config.Device)
+	enrollRequest.Header.Set("Authorization", "Bearer "+config.Token)
+	enrolled, err := client.Do(enrollRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enrolled.Body.Close()
+	status(enrolled, 202)
+	status(request("POST", admin, "/", adminSession, url.Values{
+		"action": {"device-approve"}, "device": {config.Device}, "csrf": {csrf},
+	}), 303)
 	saved := request("POST", admin, "/", adminSession, url.Values{
 		"action": {"route-save"}, "device": {config.Device}, "host": {"nas"}, "target": {origin.URL}, "csrf": {csrf},
 	})
@@ -116,7 +129,11 @@ func TestGatewayLifecycle(t *testing.T) {
 	challenge := request("GET", host, "/files?q=1", "", nil)
 	status(challenge, 303)
 	pageURL, _ := challenge.Location()
-	status(request("GET", admin, pageURL.RequestURI(), "", nil), 200)
+	visitPage := request("GET", admin, pageURL.RequestURI(), "", nil)
+	status(visitPage, 200)
+	if csp := visitPage.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' https://"+host) {
+		t.Fatalf("visit CSP missing mapped host form-action: %q", csp)
+	}
 	authorized := request("POST", admin, pageURL.RequestURI(), "", url.Values{"password": {"test-viewer-password"}})
 	status(authorized, 303)
 	grantURL, _ := authorized.Location()
@@ -131,8 +148,8 @@ func TestGatewayLifecycle(t *testing.T) {
 		t.Helper()
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
 			app.mu.Lock()
-			session := app.tunnels[config.Device]
-			online := session != nil && !session.IsClosed()
+			tunnel := app.tunnels[config.Device]
+			online := tunnel != nil && tunnel.session != nil && !tunnel.session.IsClosed()
 			app.mu.Unlock()
 			if online == want {
 				return
@@ -177,7 +194,7 @@ func TestGatewayLifecycle(t *testing.T) {
 	app.mu.Lock()
 	first := app.tunnels[config.Device]
 	app.mu.Unlock()
-	_ = first.Close()
+	first.close()
 	waitOnline(false)
 	status(request("GET", host, "/", visitor, nil), 503)
 	waitOnline(true)
@@ -187,6 +204,29 @@ func TestGatewayLifecycle(t *testing.T) {
 	}), 303)
 	waitOnline(false)
 	status(request("GET", host, "/", visitor, nil), 404)
+}
+
+func TestProxyHeadersAndHelpers(t *testing.T) {
+	if got := privateCacheControl(""); got != "private, no-cache" {
+		t.Fatalf("empty cache-control: got %q", got)
+	}
+	if got := privateCacheControl("public, max-age=3600, s-maxage=600"); got != "private, max-age=3600" {
+		t.Fatalf("public cache-control: got %q", got)
+	}
+	if got := privateCacheControl("no-store"); got != "no-store" {
+		t.Fatalf("no-store cache-control: got %q", got)
+	}
+	a, _ := url.Parse("http://192.168.1.10/login")
+	b, _ := url.Parse("http://192.168.1.10:80")
+	if !sameOriginHostPort(a, b) {
+		t.Fatal("expected :80 and default http port to match")
+	}
+	if got := hostWithPort("nas.tunnel.example.test", "panel.example.test:8443"); got != "nas.tunnel.example.test:8443" {
+		t.Fatalf("hostWithPort non-443: got %q", got)
+	}
+	if got := hostWithPort("nas.tunnel.example.test", "panel.example.test:443"); got != "nas.tunnel.example.test" {
+		t.Fatalf("hostWithPort 443: got %q", got)
+	}
 }
 
 type setHost struct {

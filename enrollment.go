@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -25,6 +24,11 @@ func validHex(value string, length int) bool {
 func (a *app) enroll(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.enrollLimiter.allow(r) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "too many enrollment requests", http.StatusTooManyRequests)
 		return
 	}
 	id := r.Header.Get("X-Lanrelay-Device")
@@ -95,19 +99,7 @@ func bootstrapAgent(path, bootstrapPath string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".agent-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(file.Name())
-	_, err = file.Write(raw)
-	if err == nil {
-		err = file.Sync()
-	}
-	if err = errors.Join(err, file.Close()); err != nil {
-		return nil, err
-	}
-	if err := os.Link(file.Name(), path); err != nil {
+	if err := createExclusiveFile(path, raw); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return os.ReadFile(path)
 		}
@@ -120,7 +112,7 @@ func enrollOnce(ctx context.Context, client *http.Client, config agentConfig) er
 	hostname, _ := os.Hostname()
 	name := strings.TrimSpace(hostname)
 	if len(name) == 0 || len(name) > 68 {
-		name = "OpenWrt"
+		name = runtime.GOOS
 	}
 	form, _ := json.Marshal(struct{ Name string }{name + " · " + runtime.GOARCH})
 	attempt, cancel := context.WithTimeout(ctx, 10*time.Second)

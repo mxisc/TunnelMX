@@ -2,61 +2,69 @@
 
 独立部署的 HTTP / HTTPS 内网穿透服务。内网 Agent 从软路由、NAS 或电脑出站连接公网节点。访客在控制台域名完成认证后，通过固定 HTTPS 子域名访问内网服务。
 
-## 服务端初始化
+## 首次部署 Server
 
-需要 Go 1.23 或更新版本、公网节点、可管理的 DNS 和 TLS 证书。
-
-1. 将控制台域名（例如 `panel.example.com`）和泛域名（例如 `*.tunnel.example.com`）解析到公网节点。
-2. 申请覆盖控制台域名与泛域名的证书。可以使用证书服务，也可以用 DNS-01 完成泛域名验证。
-3. 通过环境变量 `LANRELAY_ADMIN_PASSWORD` 和 `LANRELAY_VIEWER_PASSWORD` 提供两个独立密码。每个密码需为 12–72 字节。初始化会把密码哈希与域名写入状态文件。
-4. 编译、初始化并启动。
+在状态文件所在目录启动 Server。状态文件不存在时，打开监听地址会进入初始化向导。
 
 ```sh
 go build -o lanrelay .
-./lanrelay init -state lanrelay.json -admin panel.example.com -domain tunnel.example.com
+./lanrelay serve -state lanrelay.json
+```
+
+默认可在 Server 本机打开 `http://127.0.0.1:8080/`。如果通过 SSH 管理 VPS，可以用 `ssh -L 8080:127.0.0.1:8080 user@vps` 将该入口转到本机浏览器。
+
+初始化与登录应使用 HTTPS 或本机回环地址。浏览器在登录和验证当前密码时通过 Web Crypto 计算 PBKDF2-HMAC-SHA256 与一次性随机挑战码的 HMAC 证明，在初始化和修改新密码时仅发送 SHA-256 摘要，全程不传输明文密码，也不接受静态摘要重放登录。服务端以带随机盐的 PBKDF2-HMAC-SHA256 存储密码验证值，旧 bcrypt 密码首次验证成功后自动迁移。
+
+在向导中填入后台域名（例如 `panel.example.com`）、泛域名后缀（例如 `tunnel.example.com`）及两个独立密码。完成后 Server 立即启用后台，向导关闭。首次配置可通过本机或 SSH 转发完成。应用启动时会继续读取已有状态文件。
+
+在 DNS 服务商把后台域名和 `*.tunnel.example.com` 指向公网入口，再配置覆盖两个名称的 HTTPS 证书。可以在现有 HTTPS 网关保留原始 Host 转发到默认的 `127.0.0.1:8080`，同时支持 WebSocket Upgrade 和长连接。也可以让 Server 直接处理 TLS：
+
+```sh
 ./lanrelay serve -state lanrelay.json -listen :443 -cert /path/fullchain.pem -key /path/privkey.pem
 ```
 
-也可以用已有 HTTPS 网关，把这两个域名转给默认的 `127.0.0.1:8080`。保留原始 Host，支持 WebSocket Upgrade 和长连接，并避免记录管理端授权回调的查询参数。明文监听仅接受回环地址。初始化配置控制台域名和泛域名后缀。日常新增、更换或移除服务域名直接在后台操作，泛解析一次配置即可。
+自动化部署可继续使用 CLI。先通过环境变量 `LANRELAY_ADMIN_PASSWORD` 和 `LANRELAY_VIEWER_PASSWORD` 提供密码，再执行：
+
+```sh
+./lanrelay init -state lanrelay.json -admin panel.example.com -domain tunnel.example.com
+```
+
+## 修改密码
+
+登录后台，打开 **修改密码**，选择管理员或访客密码，填写当前管理员密码和两遍新密码。保存后，本浏览器的管理员会话会更新，其他管理员会话和访客会话需要重新登录。
+
+## 访客认证
+
+后台的 **访客认证** 可以分别启停访客密码、QQ、微信扫码、GitHub、Google、Microsoft 和 Discord。现有实例保留密码登录，第三方登录默认关闭。至少保留一种登录方式。
+
+1. 在对应平台创建网站应用或 Web OAuth 应用。在平台登记后台展示的完整 HTTPS 回调地址，例如 `https://panel.example.com/.lanrelay/oauth/github/callback`。
+2. 在 TunnelMX 填写应用 ID 和密钥，勾选启用并保存。密钥写入权限为 0600 的 Server 状态文件，后台不回显。更换应用 ID 后需为新应用提供密钥。
+3. 访客从映射域名进入登录页。第一次用第三方账号授权后会看到访客编号。管理员在 **访客账号** 核对编号并批准。访客重新登录后即可访问。撤销会使该账号的现有浏览器会话失效。
+
+同一 Server 下的映射共享启用方式与访客账号审批。微信需要已获批的网站扫码登录能力。Microsoft 应用需要匹配 `common` 入口的账号类型。正式验收需用真实应用凭据和平台认可的公网回调域名。
 
 ## 接入设备
 
-1. 登录 `https://panel.example.com`，创建设备并下载 `agent.json`。配置包含该设备的密钥，只在创建时下载。
-2. 在能访问内网服务的设备上运行 Agent，妥善保护配置文件。
-3. 后台添加映射，例如子域名 `nas` 指向该设备能访问的 `http://192.168.1.10:5000`。
+1. OpenWrt 在后台的 **安装包** 区域生成并安装预置 Server 地址的包。Windows、macOS 和 Linux 可用下面的命令启动预编译客户端。
+2. 客户端启动后自动登记。在后台 **内网设备** 核对设备并批准。
+3. 在后台添加映射，例如子域名 `nas` 指向该设备能访问的 `http://192.168.1.10:5000`。
 4. 用外网浏览器打开 `https://nas.tunnel.example.com`，输入访客密码后进入内网页面。
 
+桌面端首次启动时，用以下内容创建 `bootstrap.json`：
+
+```json
+{"server":"https://panel.example.com"}
+```
+
 ```sh
-./lanrelay-linux-amd64 agent -config /path/agent.json
+./lanrelay-linux-amd64 agent -config agent.json -bootstrap bootstrap.json
 ```
 
 ```powershell
-.\lanrelay-windows-amd64.exe agent -config .\agent.json
+.\lanrelay-windows-amd64.exe agent -config agent.json -bootstrap bootstrap.json
 ```
 
-执行 `./scripts/build.sh` 可产出 Windows amd64 / arm64、macOS Intel / Apple Silicon，以及 Linux amd64 / arm64 / ARMv7 / MIPS / MIPSLE 二进制。桌面端通过命令行运行。
-
-### OpenWrt
-
-在 Linux 构建机上准备与固件版本、架构匹配的 OpenWrt SDK，并先运行 SDK 的 `make defconfig`。脚本会用对应 SDK 输出包。24.10 对应 `.ipk`，25.12 起对应 `.apk`。以 x86-64 为例：
-
-```sh
-./scripts/openwrt-package.sh /path/to/openwrt-sdk amd64
-```
-
-老版固件可用 `opkg install ./lanrelay_*.ipk`，apk 固件可用 `apk add --allow-untrusted ./lanrelay-*.apk` 安装自己构建的本地包。包内带 `procd` 服务。把后台下载的文件传到软路由后运行：
-
-```sh
-cp agent.json /etc/lanrelay/agent.json
-chmod 600 /etc/lanrelay/agent.json
-/etc/init.d/lanrelay enable
-/etc/init.d/lanrelay restart
-logread -e lanrelay
-```
-
-也可以直接使用对应 Linux 二进制。32 位 ARM 默认 ARMv7。目标板需要 ARMv5 或 ARMv6 时，打包前设置对应的 `GOARM`。MIPS 检查 CPU 字节序。
-
-[OpenWrt 25.12 发布说明](https://lists.openwrt.org/pipermail/openwrt-announce/2026-March/000081.html)
+客户端首次运行会生成包含设备身份的 `agent.json`。执行 `./scripts/build.sh` 可产出 Windows amd64 / arm64、macOS Intel / Apple Silicon，以及 Linux amd64 / arm64 / ARMv7 / MIPS / MIPSLE 二进制。
 
 ## 首版范围
 
@@ -80,9 +88,11 @@ logread -e lanrelay
 | `LANRELAY_GITHUB_REF` | 要构建的分支或标签，默认 `main` |
 | `LANRELAY_GITHUB_TOKEN` | 对该仓库具有 Actions 写权限的细粒度访问令牌 |
 
-配置生效后，打开 **客户端安装包**。OpenWrt 24.10 生成 IPK，25.12 生成 APK，按软路由显示的固件目标选择。Windows、macOS 和 Linux 选择系统及架构后下载 ZIP，解压后运行 `start.cmd` 或 `./start.sh` 即可登记。包内带当前 Server 地址。发起后点「刷新状态」，构建成功后可直接下载安装包，产物保留七天。
+配置生效后，打开 **客户端安装包**。OpenWrt 24.10 生成 IPK，25.12 生成 APK，按软路由显示的固件目标选择。Windows、macOS 和 Linux 选择系统及架构后下载 ZIP，解压后运行 `start.cmd` 或 `./start.sh` 即可登记。包内带当前 Server 地址。构建成功后，点「下载」直接获取安装包，或点「复制链接」复制下载地址。GitHub 产物保留七天，私有仓库要求浏览器已登录有访问权限的 GitHub 账号。
 
-工作流按源码和 CPU 架构缓存编译好的静态 Agent，只在没有匹配缓存时编译。打包始终在 GitHub runner 使用 OpenWrt SDK 完成。公网 Server 只向 GitHub 传当前 HTTPS 管理域名、固件系列、设备目标和任务 ID，后台下载时从对应的 ZIP 提取单个安装包。
+可在「流水线设置」填写 GitHub 加速链接，例如 `https://proxy.example/?url={url}`。面板将 `{url}` 替换成 URL 编码后的 GitHub 产物地址，「下载」和「复制链接」都会使用加速地址。加速服务需支持 GitHub Actions 产物及该仓库的访问权限。留空即使用 GitHub 原始下载地址。
+
+工作流按源码和 CPU 架构缓存编译好的静态 Agent，只在没有匹配缓存时编译。OpenWrt 打包始终在 GitHub runner 使用 OpenWrt SDK 完成。公网 Server 只向 GitHub 传当前 HTTPS 管理域名、固件系列、设备目标和任务 ID，工作流直接上传单个 `.ipk`、`.apk` 或桌面端 `.zip` 产物，后台提供对应下载链接。
 
 预置地址的包安装后由 OpenWrt 的包管理器启动 `procd` 服务。Agent 首次运行生成设备 ID 和随机凭据，保存在本机的 `/etc/lanrelay/agent.json`。用户无需处理该文件。Server 保存凭据摘要，后台显示「待审核」。批准后 Agent 会建立隧道，管理员可为其配置映射。拒绝或吊销后，该设备身份无法建隧道。需要重新登记时，在软路由停止服务、移走旧设备配置，再启动服务。重新绑定到不同 Server 时，应先安装带新地址的包，再清除旧设备配置。
 
@@ -94,6 +104,22 @@ LANRELAY_PACKAGE_VERSION=25.12 LANRELAY_PACKAGE_TARGET=x86-64 \
 ./scripts/package-container.sh ./dist/lanrelay-linux-amd64 ./package-output
 ```
 
-本地示例需要 Docker 和 Python 3。部分 OpenWrt 25.12 的 LuCI 版本会拒绝未经设备信任的第三方 APK。网页安装取决于设备信任的签名和 LuCI 版本。手动安装可用 `apk add --allow-untrusted ./package-output/lanrelay-openwrt-25.12-x86-64.apk` 安装。保持 Server HTTPS 证书对路由器可信。
+本地示例需要 Docker 和 Python 3。部分 OpenWrt 25.12 的 LuCI 版本会拒绝未经设备信任的第三方 APK。网页安装取决于设备信任的签名和 LuCI 版本。手动安装可用 `apk add --allow-untrusted ./package-output/TunnelMX-x86-64.apk` 安装。保持 Server HTTPS 证书对路由器可信。
 
 [LuCI 本地 APK 上传问题](https://github.com/openwrt/luci/issues/8482)
+
+## 全平台热更新
+
+支持 Linux、macOS、Windows 与 OpenWrt Agent 及 Server 自身的安全热更新：
+
+1. 生成 Ed25519 签名密钥对：
+   ```sh
+   ./lanrelay keygen
+   ```
+2. 使用脚本交叉编译全平台二进制并生成签名清单：
+   ```sh
+   LANRELAY_UPDATE_PUBLIC_KEY=<PUBLIC_KEY> \
+   LANRELAY_UPDATE_SIGNING_KEY=<PRIVATE_KEY> \
+   ./scripts/build-release.sh v0.2.0 https://releases.example.com/v0.2.0
+   ```
+3. 将产物与 `signed-manifest.json` 上传至 HTTPS 静态托管或 GitHub Releases，在管理后台 **全平台热更新** 填写清单地址与公钥即可。Agent 支持按间隔自动检查，也支持在后台点击单设备或全量 **热更新** 经 WSS 隧道即时推送；更新前会自动校验 Ed25519 签名、SHA-256、磁盘空间并执行 `version` 自检，失败时自动保留旧版回滚。

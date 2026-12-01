@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -21,7 +23,6 @@ import (
 	"time"
 
 	"github.com/hashicorp/yamux"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const loginLifetime = 8 * time.Hour
@@ -33,7 +34,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(os.Args) < 2 {
-		log.Fatal("usage: lanrelay init|serve|agent [options]")
+		log.Fatal("usage: lanrelay init|serve|agent|version|keygen|sign-manifest [options]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -43,12 +44,55 @@ func main() {
 		err = serve(ctx, os.Args[2:])
 	case "agent":
 		err = runAgent(ctx, os.Args[2:])
+	case "version":
+		fmt.Println(versionString())
+		return
+	case "keygen":
+		err = runKeygen()
+	case "sign-manifest":
+		err = runSignManifest(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func runKeygen() error {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("PUBLIC_KEY=%s\n", base64.StdEncoding.EncodeToString(pub))
+	fmt.Printf("PRIVATE_KEY=%s\n", base64.StdEncoding.EncodeToString(priv))
+	return nil
+}
+
+func runSignManifest(args []string) error {
+	flags := flag.NewFlagSet("sign-manifest", flag.ContinueOnError)
+	manifestPath := flags.String("manifest", "manifest.json", "input unsigned manifest JSON")
+	outPath := flags.String("out", "signed-manifest.json", "output signed manifest JSON")
+	keyFlag := flags.String("key", "", "Ed25519 private key (base64, or set LANRELAY_UPDATE_SIGNING_KEY)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	privKey := strings.TrimSpace(*keyFlag)
+	if privKey == "" {
+		privKey = strings.TrimSpace(os.Getenv("LANRELAY_UPDATE_SIGNING_KEY"))
+	}
+	if privKey == "" {
+		return errors.New("missing signing key: pass -key or set LANRELAY_UPDATE_SIGNING_KEY")
+	}
+	raw, err := os.ReadFile(*manifestPath)
+	if err != nil {
+		return err
+	}
+	signed, err := signUpdateManifest(raw, privKey)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(*outPath, append(signed, '\n'), 0644)
 }
 
 func initialize(args []string) error {
@@ -59,27 +103,11 @@ func initialize(args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	*admin, *domain = strings.ToLower(*admin), strings.ToLower(*domain)
-	if !validDomain(*admin) || !validDomain(*domain) || *admin == *domain || strings.HasSuffix(*admin, "."+*domain) {
-		return errors.New("use valid DNS names and place the admin hostname outside the wildcard namespace")
-	}
-	adminPassword := os.Getenv("LANRELAY_ADMIN_PASSWORD")
-	viewerPassword := os.Getenv("LANRELAY_VIEWER_PASSWORD")
-	if len(adminPassword) < 12 || len(viewerPassword) < 12 || len(adminPassword) > 72 || len(viewerPassword) > 72 || adminPassword == viewerPassword {
-		return errors.New("set distinct LANRELAY_ADMIN_PASSWORD and LANRELAY_VIEWER_PASSWORD values of 12–72 bytes")
-	}
-	adminHash, err := bcrypt.GenerateFromPassword([]byte(adminPassword), bcrypt.DefaultCost)
+	data, err := initialState(*admin, *domain, os.Getenv("LANRELAY_ADMIN_PASSWORD"), os.Getenv("LANRELAY_VIEWER_PASSWORD"))
 	if err != nil {
 		return err
 	}
-	viewerHash, err := bcrypt.GenerateFromPassword([]byte(viewerPassword), bcrypt.DefaultCost)
-	if err != nil {
-		return err
-	}
-	return createState(*file, state{
-		Admin: *admin, Domain: *domain, AdminHash: string(adminHash), ViewerHash: string(viewerHash),
-		Devices: map[string]device{}, Routes: map[string]route{},
-	})
+	return createState(*file, data)
 }
 
 func serve(ctx context.Context, args []string) error {
@@ -101,17 +129,17 @@ func serve(ctx context.Context, args []string) error {
 			return errors.New("plaintext HTTP may only listen on a loopback IP")
 		}
 	}
-	app, err := loadApp(*path)
+	gateway, err := openGateway(*path)
 	if err != nil {
 		return err
 	}
 	server := &http.Server{
-		Addr: *listen, Handler: app, ReadHeaderTimeout: 10 * time.Second,
+		Addr: *listen, Handler: gateway, ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 90 * time.Second, MaxHeaderBytes: 64 << 10,
 	}
 	go func() {
 		<-ctx.Done()
-		app.closeTunnels()
+		gateway.closeTunnels()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)

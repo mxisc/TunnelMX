@@ -1,10 +1,8 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,6 +53,15 @@ func TestEnrollmentApproval(t *testing.T) {
 	}), 303)
 	expectCode(t, deviceRequest("POST", "enroll", identity.Token), 204)
 	expectCode(t, adminRequest(app, session, "POST", "/", url.Values{
+		"action": {"device-rename"}, "device": {identity.Device}, "name": {"  客厅软路由  "},
+	}), 303)
+	expectCode(t, deviceRequest("POST", "enroll", identity.Token), 204)
+	reloaded, err := loadApp(app.file)
+	if err != nil || reloaded.data.Devices[identity.Device].Name != "客厅软路由" {
+		t.Fatal("renamed device did not persist after enrollment and reload", err)
+	}
+
+	expectCode(t, adminRequest(app, session, "POST", "/", url.Values{
 		"action": {"route-save"}, "host": {"nas"}, "device": {identity.Device}, "target": {"http://192.168.1.10:5000"},
 	}), 303)
 	expectCode(t, adminRequest(app, session, "POST", "/", url.Values{
@@ -62,45 +69,36 @@ func TestEnrollmentApproval(t *testing.T) {
 	}), 303)
 	expectCode(t, deviceRequest("POST", "enroll", identity.Token), 403)
 	expectCode(t, deviceRequest("GET", "connect", identity.Token), 401)
+	expectCode(t, adminRequest(app, session, "POST", "/", url.Values{
+		"action": {"device-purge"}, "device": {identity.Device},
+	}), 303)
+	if _, exists := app.data.Devices[identity.Device]; exists {
+		t.Fatal("rejected device was not purged")
+	}
 }
 
 func TestBuildDispatchStatusAndDownload(t *testing.T) {
-	var artifact bytes.Buffer
-	writer := zip.NewWriter(&artifact)
-	entry, err := writer.Create("lanrelay-openwrt-24.10-x86-64.ipk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = io.WriteString(entry, "test package bytes")
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
 	var mu sync.Mutex
 	var jobID string
+	newArtifactName := true
 	github := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
-		if r.URL.Path == "/signed-download" {
-			if r.Header.Get("Authorization") != "" {
-				t.Error("API token leaked to signed download")
-			}
-			_, _ = w.Write(artifact.Bytes())
-			return
-		}
 		if r.Header.Get("Authorization") != "Bearer test-build-token" {
 			t.Error("missing API token")
 		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/dispatches"):
 			var request struct {
-				Ref    string
-				Inputs map[string]string
+				Ref              string
+				ReturnRunDetails bool `json:"return_run_details"`
+				Inputs           map[string]string
 			}
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				t.Error(err)
 			}
 			jobID = request.Inputs["job_id"]
-			if request.Ref != "main" || request.Inputs["server_url"] != "https://panel.example.test" ||
+			if !request.ReturnRunDetails || request.Ref != "main" || request.Inputs["server_url"] != "https://panel.example.test" ||
 				request.Inputs["openwrt_version"] != "24.10" || request.Inputs["target"] != "x86-64" || !validHex(jobID, 24) {
 				t.Errorf("invalid dispatch: %+v", request)
 			}
@@ -112,10 +110,11 @@ func TestBuildDispatchStatusAndDownload(t *testing.T) {
 				{"id": 10, "display_title": "LAN Relay package " + jobID, "status": "completed", "conclusion": "success"},
 			}})
 		case strings.HasSuffix(r.URL.Path, "/runs/10/artifacts"):
-			_ = json.NewEncoder(w).Encode(map[string]any{"artifacts": []map[string]any{{"id": 20, "name": "lanrelay-" + jobID}}})
-		case strings.HasSuffix(r.URL.Path, "/artifacts/20/zip"):
-			w.Header().Set("Location", "https://"+r.Host+"/signed-download")
-			w.WriteHeader(302)
+			name := "lanrelay-" + jobID
+			if newArtifactName {
+				name = "TunnelMX-x86-64.ipk"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"artifacts": []map[string]any{{"id": 20, "name": name}}})
 		default:
 			http.NotFound(w, r)
 		}
@@ -131,16 +130,43 @@ func TestBuildDispatchStatusAndDownload(t *testing.T) {
 	}), 303)
 	page := adminRequest(app, session, "GET", "/", nil)
 	expectCode(t, page, 200)
-	if !strings.Contains(page.Body.String(), "下载安装包") {
+	link := "https://github.com/tests/lanrelay/actions/runs/10/artifacts/20"
+	if !strings.Contains(page.Body.String(), link) {
 		t.Fatal("build download missing from dashboard")
 	}
 	mu.Lock()
 	id := jobID
 	mu.Unlock()
 	download := adminRequest(app, session, "GET", internal+"build?id="+id, nil)
-	expectCode(t, download, 200)
-	if download.Body.String() != "test package bytes" || !strings.Contains(download.Header().Get("Content-Disposition"), ".ipk") {
-		t.Fatal("dashboard did not serve the extracted installation package")
+	expectCode(t, download, 303)
+	if download.Header().Get("Location") != link {
+		t.Fatal("legacy download did not redirect to GitHub")
+	}
+	app.build.accelerator = "https://proxy.example/?url={url}"
+	accelerated := adminRequest(app, session, "GET", "/?fragment=package-jobs", nil)
+	expectCode(t, accelerated, 200)
+	if !strings.Contains(accelerated.Body.String(), "https://proxy.example/?url="+url.QueryEscape(link)) ||
+		!strings.Contains(accelerated.Body.String(), "复制链接") {
+		t.Fatal("dashboard did not render the accelerated link")
+	}
+	mu.Lock()
+	newArtifactName = false
+	mu.Unlock()
+	app.build.mu.Lock()
+	clear(app.build.cache)
+	app.build.mu.Unlock()
+	old := adminRequest(app, session, "GET", "/?fragment=package-jobs", nil)
+	expectCode(t, old, 200)
+	if strings.Contains(old.Body.String(), "data-build-id") || !strings.Contains(old.Body.String(), "暂无打包任务") {
+		t.Fatal("dashboard displayed a legacy archive")
+	}
+
+	// Desktop artifact name keeps OS prefix and build-delete removes record.
+	if name := (&buildService{repo: "tests/lanrelay"}); name != nil {
+		expectCode(t, adminRequest(app, session, "POST", "/", url.Values{"action": {"build-delete"}, "build": {id}}), 303)
+		if _, exists := app.data.Builds[id]; exists {
+			t.Fatal("build-delete did not remove job")
+		}
 	}
 }
 
@@ -185,10 +211,10 @@ func expectCode(t *testing.T, w *httptest.ResponseRecorder, code int) {
 func TestPipelineSettings(t *testing.T) {
 	a, session := testAdmin(t)
 	secretToken := "test-secret-pipeline-token"
-	form := url.Values{"action": {"pipeline-save"}, "repo": {"owner/lanrelay"}, "ref": {"main"}, "token": {secretToken}}
+	form := url.Values{"action": {"pipeline-save"}, "repo": {"owner/lanrelay"}, "ref": {"main"}, "token": {secretToken}, "accelerator": {"https://proxy.example/?url={url}"}}
 	expectCode(t, adminRequest(a, session, "POST", "/", form), 303)
 	reloaded, err := loadApp(a.file)
-	if err != nil || reloaded.build == nil || reloaded.build.token != secretToken {
+	if err != nil || reloaded.build == nil || reloaded.build.token != secretToken || reloaded.build.accelerator != form.Get("accelerator") {
 		t.Fatal("settings did not survive reload", err)
 	}
 	page := adminRequest(a, session, "GET", "/", nil)

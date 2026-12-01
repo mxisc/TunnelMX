@@ -1,0 +1,109 @@
+package main
+
+import (
+	"log"
+	"maps"
+	"net/http"
+	"strings"
+	"unicode"
+)
+
+// updateGuestSettings runs under a.mu after the admin session and CSRF checks.
+func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
+	data := a.data
+	revokePassword := false
+	var revokeProvider string
+	var revokeGuest string
+	switch r.PostForm.Get("action") {
+	case "guest-password":
+		data.DisableGuestPassword = r.PostForm.Get("enabled") != "on"
+		revokePassword = data.DisableGuestPassword && !a.data.DisableGuestPassword
+	case "guest-provider":
+		id := r.PostForm.Get("provider")
+		if _, exists := findSocialProvider(id); !exists {
+			http.Error(w, "未知的登录平台", http.StatusBadRequest)
+			return
+		}
+		old := data.Social[id]
+		current := socialConfig{
+			Enabled:  r.PostForm.Get("enabled") == "on",
+			ClientID: strings.TrimSpace(r.PostForm.Get("client_id")), Secret: strings.TrimSpace(r.PostForm.Get("secret")),
+		}
+		if current.Secret == "" && current.ClientID == old.ClientID {
+			current.Secret = old.Secret
+		}
+		if len(current.ClientID) > 512 || len(current.Secret) > 2048 ||
+			strings.IndexFunc(current.ClientID, unicode.IsControl) >= 0 || strings.IndexFunc(current.Secret, unicode.IsControl) >= 0 ||
+			(current.Enabled && (current.ClientID == "" || current.Secret == "")) {
+			http.Error(w, "启用前请填写有效的应用 ID 和密钥", http.StatusBadRequest)
+			return
+		}
+		data.Social = maps.Clone(data.Social)
+		if data.Social == nil {
+			data.Social = make(map[string]socialConfig)
+		}
+		data.Social[id] = current
+		if old != current {
+			revokeProvider = id
+		}
+	case "guest-approve", "guest-deny":
+		id := r.PostForm.Get("guest")
+		account, exists := data.Guests[id]
+		if !exists {
+			http.NotFound(w, r)
+			return
+		}
+		account.Status = "approved"
+		if r.PostForm.Get("action") == "guest-deny" {
+			account.Status = "denied"
+			revokeGuest = id
+		}
+		data.Guests = maps.Clone(data.Guests)
+		data.Guests[id] = account
+	case "guest-delete":
+		id := r.PostForm.Get("guest")
+		if _, exists := data.Guests[id]; !exists {
+			http.NotFound(w, r)
+			return
+		}
+		data.Guests = maps.Clone(data.Guests)
+		delete(data.Guests, id)
+		revokeGuest = id
+	}
+	if data.DisableGuestPassword {
+		available := false
+		for _, config := range data.Social {
+			available = available || config.Enabled
+		}
+		if !available {
+			http.Error(w, "请至少保留一种访客登录方式", http.StatusBadRequest)
+			return
+		}
+	}
+	if err := a.save(data); err != nil {
+		log.Printf("save guest authentication settings: %v", err)
+		http.Error(w, "无法保存访客认证设置", http.StatusInternalServerError)
+		return
+	}
+	if revokeProvider != "" {
+		for flowID, flow := range a.socialFlows {
+			if flow.Provider == revokeProvider {
+				delete(a.socialFlows, flowID)
+			}
+		}
+	}
+	for id, value := range a.tickets {
+		if value.Scope == "admin" {
+			continue
+		}
+		switch {
+		case revokePassword && value.GuestID == "":
+			delete(a.tickets, id)
+		case revokeGuest != "" && value.GuestID == revokeGuest:
+			delete(a.tickets, id)
+		case revokeProvider != "" && value.GuestID != "" && a.data.Guests[value.GuestID].Provider == revokeProvider:
+			delete(a.tickets, id)
+		}
+	}
+	http.Redirect(w, r, "/#guest-auth", http.StatusSeeOther)
+}

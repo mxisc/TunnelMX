@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -53,6 +54,9 @@ func runAgent(ctx context.Context, args []string) error {
 		return errors.New("config requires an HTTPS server origin and valid device credentials")
 	}
 	server.Scheme, server.Path = "wss", internal+"connect"
+	if exePath, err := os.Executable(); err == nil {
+		cleanupStaleUpdateFiles(exePath)
+	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
@@ -60,17 +64,40 @@ func runAgent(ctx context.Context, args []string) error {
 }
 
 func reconnect(ctx context.Context, client *http.Client, address string, config agentConfig) error {
+	agentCtx, agentCancel := context.WithCancel(ctx)
+	defer agentCancel()
+	updateTrigger := make(chan struct{}, 1)
+	var updaterWG sync.WaitGroup
+	updaterWG.Add(1)
+	go func() {
+		defer updaterWG.Done()
+		runAgentUpdater(agentCtx, agentCancel, client, config, updateTrigger)
+	}()
+	defer updaterWG.Wait()
+
 	wait := time.Second
-	for ctx.Err() == nil {
+	enrolled := !config.Enroll
+	for agentCtx.Err() == nil {
 		start := time.Now()
 		var err error
-		if config.Enroll {
-			err = enrollOnce(ctx, client, config)
+		if !enrolled {
+			err = enrollOnce(agentCtx, client, config)
+			if err == nil {
+				enrolled = true
+			}
 		}
 		if err == nil {
-			err = agentSession(ctx, client, address, config)
+			err = agentSession(agentCtx, client, address, config, func() {
+				select {
+				case updateTrigger <- struct{}{}:
+				default:
+				}
+			})
+			if config.Enroll && time.Since(start) <= time.Minute {
+				enrolled = false
+			}
 		}
-		if ctx.Err() != nil {
+		if agentCtx.Err() != nil {
 			break
 		}
 		if time.Since(start) > time.Minute {
@@ -80,7 +107,7 @@ func reconnect(ctx context.Context, client *http.Client, address string, config 
 		log.Printf("tunnel ended (%v); retrying in %s", err, jittered.Round(time.Millisecond))
 		timer := time.NewTimer(jittered)
 		select {
-		case <-ctx.Done():
+		case <-agentCtx.Done():
 			timer.Stop()
 		case <-timer.C:
 		}
@@ -89,13 +116,123 @@ func reconnect(ctx context.Context, client *http.Client, address string, config 
 	return nil
 }
 
-func agentSession(ctx context.Context, client *http.Client, address string, config agentConfig) error {
+func runAgentUpdater(ctx context.Context, cancel context.CancelFunc, controlClient *http.Client, config agentConfig, trigger <-chan struct{}) {
+	dlClient := &http.Client{
+		Timeout:   2 * time.Minute,
+		Transport: controlClient.Transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			if req.URL.Scheme != "https" {
+				return errors.New("update download redirect must use HTTPS")
+			}
+			return nil
+		},
+	}
+
+	interval := 6 * time.Hour
+	initial := time.NewTimer(30 * time.Second)
+	defer initial.Stop()
+
+	checkAndApply := func(force bool) {
+		policy, err := fetchAgentUpdatePolicy(ctx, controlClient, config)
+		if err != nil {
+			return
+		}
+		if policy.CheckIntervalMins >= 5 {
+			interval = time.Duration(policy.CheckIntervalMins) * time.Minute
+		}
+		if !policy.Enabled || (!force && !policy.AutoCheck) {
+			return
+		}
+		pubKey, err := resolveVerifyPublicKey(policy.PublicKey)
+		if err != nil {
+			return
+		}
+		var manifest updateManifest
+		if len(policy.SignedManifest) > 0 {
+			manifest, err = verifySignedManifest(policy.SignedManifest, pubKey)
+		} else if policy.ManifestURL != "" {
+			manifest, _, err = fetchSignedManifest(ctx, dlClient, policy.ManifestURL, pubKey)
+		} else {
+			return
+		}
+		if err != nil {
+			log.Printf("hot-update manifest error: %v", err)
+			return
+		}
+		exePath, err := os.Executable()
+		if err != nil {
+			return
+		}
+		updated, err := applyBinaryUpdate(ctx, dlClient, exePath, manifest, policy.DownloadProxy)
+		if err != nil {
+			log.Printf("hot-update failed: %v", err)
+			return
+		}
+		if !updated {
+			return
+		}
+		log.Printf("hot-update applied (%s -> %s), restarting", appVersion, manifest.Version)
+		if err := restartProcess(exePath, os.Args); err != nil {
+			log.Printf("hot-update restart failed: %v", err)
+			return
+		}
+		cancel()
+	}
+
+	for {
+		timer := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-initial.C:
+			timer.Stop()
+			checkAndApply(false)
+		case <-trigger:
+			timer.Stop()
+			checkAndApply(true)
+		case <-timer.C:
+			checkAndApply(false)
+		}
+	}
+}
+
+func fetchAgentUpdatePolicy(ctx context.Context, client *http.Client, config agentConfig) (updatePolicyResponse, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, config.Server+internal+"update", nil)
+	if err != nil {
+		return updatePolicyResponse{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+config.Token)
+	req.Header.Set("X-Lanrelay-Device", config.Device)
+	res, err := client.Do(req)
+	if err != nil {
+		return updatePolicyResponse{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return updatePolicyResponse{}, fmt.Errorf("update policy HTTP %d", res.StatusCode)
+	}
+	var policy updatePolicyResponse
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&policy); err != nil {
+		return updatePolicyResponse{}, err
+	}
+	return policy, nil
+}
+
+func agentSession(ctx context.Context, client *http.Client, address string, config agentConfig, onUpdate func()) error {
 	handshake, cancel := context.WithTimeout(ctx, 10*time.Second)
 	ws, _, err := websocket.Dial(handshake, address, &websocket.DialOptions{
 		HTTPClient: client,
 		HTTPHeader: http.Header{
-			"Authorization":     {"Bearer " + config.Token},
-			"X-Lanrelay-Device": {config.Device},
+			"Authorization":       {"Bearer " + config.Token},
+			"X-Lanrelay-Device":   {config.Device},
+			"X-Lanrelay-Version":  {appVersion},
+			"X-Lanrelay-Platform": {currentPlatformKey()},
 		},
 	})
 	cancel()
@@ -110,7 +247,7 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 	}
 	defer session.Close()
 	log.Printf("tunnel connected for device %s", config.Device)
-	slots := make(chan struct{}, 64)
+	slots := make(chan struct{}, 256)
 	for {
 		stream, err := session.AcceptStreamWithContext(ctx)
 		if err != nil {
@@ -120,7 +257,7 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 		case slots <- struct{}{}:
 			go func() {
 				defer func() { <-slots }()
-				bridgeTarget(ctx, stream)
+				bridgeTarget(ctx, stream, onUpdate)
 			}()
 		default:
 			_ = stream.Close()
@@ -166,7 +303,7 @@ func exchangeTarget(stream net.Conn, address string) error {
 	return nil
 }
 
-func bridgeTarget(ctx context.Context, stream net.Conn) {
+func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 	defer stream.Close()
 	_ = stream.SetReadDeadline(time.Now().Add(7 * time.Second))
 	reader := bufio.NewReaderSize(stream, 128)
@@ -175,6 +312,13 @@ func bridgeTarget(ctx context.Context, stream net.Conn) {
 		return
 	}
 	address := strings.TrimSuffix(string(line), "\n")
+	if address == controlUpdateCommand {
+		_, _ = stream.Write([]byte{0})
+		if onUpdate != nil {
+			onUpdate()
+		}
+		return
+	}
 	if _, _, err := net.SplitHostPort(address); err != nil {
 		_, _ = stream.Write([]byte{1})
 		return
@@ -196,8 +340,13 @@ func bridgeTarget(ctx context.Context, stream net.Conn) {
 	}
 	stop := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(target, reader)
-		_ = target.(*net.TCPConn).CloseWrite()
+		_, copyErr := io.Copy(target, reader)
+		if cw, ok := target.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+		if copyErr != nil {
+			_ = target.SetReadDeadline(time.Now())
+		}
 		close(stop)
 	}()
 	_, _ = io.Copy(stream, target)

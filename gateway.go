@@ -14,7 +14,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
-	"golang.org/x/crypto/bcrypt"
 )
 
 const sessionCookie = "__Host-lanrelay"
@@ -28,12 +27,22 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if hostname == a.admin {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
+		if strings.HasPrefix(r.URL.Path, internal+"oauth/") {
+			a.oauth(w, r)
+			return
+		}
 		switch r.URL.Path {
 		case internal + "enroll":
 			a.enroll(w, r)
+		case internal + "update":
+			a.updateEndpoint(w, r)
 		case internal + "build":
 			a.buildHTTP(w, r)
+		case internal + "password.js":
+			servePasswordScript(w, r)
+		case internal + "package-selector.js":
+			servePackageSelector(w, r)
 		case internal + "connect":
 			a.connect(w, r)
 		case internal + "visit":
@@ -55,10 +64,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
 		code := r.URL.Query().Get("code")
+		grant := a.tickets[code]
 		valid := a.valid(code, "grant:"+mapping.Revision, true)
 		var id string
 		if valid {
-			id = a.issue(mapping.Revision, loginLifetime)
+			id = a.issueGuest(mapping.Revision, loginLifetime, grant.GuestID)
 		}
 		a.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
@@ -77,7 +87,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := a.valid(readSession(r), mapping.Revision, false)
-	session := a.tunnels[mapping.Device]
+	tunnel := a.tunnels[mapping.Device]
 	a.mu.Unlock()
 
 	if !allowed {
@@ -87,14 +97,22 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		query := url.Values{"host": {hostname}, "next": {r.URL.RequestURI()}}
-		http.Redirect(w, r, "https://"+a.admin+internal+"visit?"+query.Encode(), http.StatusSeeOther)
+		http.Redirect(w, r, "https://"+hostWithPort(a.admin, r.Host)+internal+"visit?"+query.Encode(), http.StatusSeeOther)
 		return
 	}
-	if session == nil || session.IsClosed() {
+	if tunnel == nil || tunnel.session == nil || tunnel.session.IsClosed() {
 		http.Error(w, "设备离线", http.StatusServiceUnavailable)
 		return
 	}
-	a.forward(session, mapping, hostname, w, r)
+	a.forward(tunnel, mapping, hostWithPort(hostname, r.Host), w, r)
+}
+
+func hostWithPort(host, referenceHost string) string {
+	_, port, err := net.SplitHostPort(referenceHost)
+	if err != nil || port == "" || port == "443" {
+		return host
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func readSession(r *http.Request) string {
@@ -124,7 +142,10 @@ func returnPath(raw string) string {
 }
 
 func parseForm(w http.ResponseWriter, r *http.Request, admin string) bool {
-	if r.Header.Get("Origin") != "https://"+admin {
+	origin := r.Header.Get("Origin")
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" ||
+		!strings.EqualFold(u.Host, r.Host) || !strings.EqualFold(u.Hostname(), admin) {
 		http.Error(w, "请求来源无效", http.StatusForbidden)
 		return false
 	}
@@ -136,20 +157,21 @@ func parseForm(w http.ResponseWriter, r *http.Request, admin string) bool {
 	return true
 }
 
-func (a *app) password(w http.ResponseWriter, hash, password string) bool {
-	w.Header().Set("Cache-Control", "no-store")
+func (a *app) checkLoginPassword(r *http.Request, scope, hash, password string) (int, string) {
+	if !a.loginLimiter.allow(r) {
+		return http.StatusTooManyRequests, "登录尝试过于频繁，请稍后重试"
+	}
 	select {
 	case a.loginSlots <- struct{}{}:
 		defer func() { <-a.loginSlots }()
 	default:
-		http.Error(w, "请稍后重试", http.StatusTooManyRequests)
-		return false
+		return http.StatusTooManyRequests, "请稍后重试"
 	}
-	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-		http.Error(w, "密码不正确", http.StatusUnauthorized)
-		return false
+	ok, migrated := a.verifyAuthCredential(scope, hash, password)
+	if !ok {
+		return http.StatusUnauthorized, "密码不正确"
 	}
-	return true
+	return 0, migrated
 }
 
 func (a *app) visit(w http.ResponseWriter, r *http.Request) {
@@ -157,31 +179,71 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	hostname, next := r.URL.Query().Get("host"), returnPath(r.URL.Query().Get("next"))
+	hostname, next := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("host"))), returnPath(r.URL.Query().Get("next"))
 	a.mu.Lock()
 	mapping, ok := a.data.Routes[hostname]
 	viewerHash := a.data.ViewerHash
+	passwordEnabled := !a.data.DisableGuestPassword
+	methods := a.guestMethods(false)
+	var authNonce, authSalt string
+	if ok && passwordEnabled {
+		authNonce, authSalt = a.issueChallengeLocked("login:viewer", viewerHash, loginChallengeLifetime)
+	}
 	a.mu.Unlock()
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	redirectHost := hostWithPort(hostname, r.Host)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://"+redirectHost+"; script-src 'self'; connect-src 'self'")
+	view := page{
+		Hostname: hostname, GuestPassword: passwordEnabled, GuestMethods: methods, GuestNext: next,
+		LegacyPassword: legacyPassword(viewerHash), AuthSalt: authSalt, AuthNonce: authNonce,
+	}
 	if r.Method == http.MethodGet {
-		render(w, "visit", page{Hostname: hostname})
+		render(w, "visit", view)
 		return
 	}
-	if !parseForm(w, r, a.admin) || !a.password(w, viewerHash, r.PostForm.Get("password")) {
+	if !passwordEnabled {
+		http.Error(w, "访客密码登录已关闭", http.StatusForbidden)
 		return
 	}
+	if !parseForm(w, r, a.admin) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	status, result := a.checkLoginPassword(r, "login:viewer", viewerHash, r.PostForm.Get("password"))
+	if status != 0 {
+		view.LoginError = result
+		renderStatus(w, "visit", view, status)
+		return
+	}
+	upgraded := result
 	a.mu.Lock()
+	if a.data.DisableGuestPassword || viewerHash != a.data.ViewerHash || mapping != a.data.Routes[hostname] {
+		a.mu.Unlock()
+		http.Error(w, "访问设置已变更，请重新登录", http.StatusUnauthorized)
+		return
+	}
+	if upgraded != "" {
+		data := a.data
+		data.ViewerHash = upgraded
+		if err := a.save(data); err != nil {
+			log.Printf("migrate viewer password: %v", err)
+		}
+	}
 	code := a.issue("grant:"+mapping.Revision, 45*time.Second)
 	a.mu.Unlock()
+	redirectGuest(w, r, hostname, next, code)
+}
+
+func redirectGuest(w http.ResponseWriter, r *http.Request, hostname, next, code string) {
 	if code == "" {
 		http.Error(w, "请稍后重试", http.StatusServiceUnavailable)
 		return
 	}
 	query := url.Values{"code": {code}, "next": {next}}
-	http.Redirect(w, r, "https://"+hostname+internal+"grant?"+query.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, "https://"+hostWithPort(hostname, r.Host)+internal+"grant?"+query.Encode(), http.StatusSeeOther)
 }
 
 func (a *app) connect(w http.ResponseWriter, r *http.Request) {
@@ -205,47 +267,132 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer session.Close()
+	transport := &http.Transport{
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
+		IdleConnTimeout:       60 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			return openTarget(ctx, session, address)
+		},
+	}
+	tunnel := &deviceTunnel{
+		session:   session,
+		transport: transport,
+		version:   sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
+		platform:  sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
+	}
+	defer tunnel.close()
 
 	a.mu.Lock()
-	if a.closing || a.data.Devices[id] != current {
+	latest, exists := a.data.Devices[id]
+	if a.closing || !exists || latest.Review != "" || latest.Hash != current.Hash {
 		a.mu.Unlock()
 		return
 	}
 	old := a.tunnels[id]
-	a.tunnels[id] = session
+	a.tunnels[id] = tunnel
 	a.mu.Unlock()
 	if old != nil {
-		_ = old.Close()
+		old.close()
 	}
 	log.Printf("device %s connected", id)
 	<-session.CloseChan()
 	a.mu.Lock()
-	if a.tunnels[id] == session {
+	if a.tunnels[id] == tunnel {
 		delete(a.tunnels, id)
 	}
 	a.mu.Unlock()
 	log.Printf("device %s disconnected", id)
 }
 
-func (a *app) forward(session *yamux.Session, mapping route, hostname string, w http.ResponseWriter, r *http.Request) {
+func privateCacheControl(header string) string {
+	if strings.TrimSpace(header) == "" {
+		return "private, no-cache"
+	}
+	var kept []string
+	hasPrivate := false
+	hasNoStore := false
+	for _, part := range strings.Split(header, ",") {
+		directive := strings.TrimSpace(part)
+		if directive == "" {
+			continue
+		}
+		lower := strings.ToLower(directive)
+		if lower == "public" || strings.HasPrefix(lower, "s-maxage=") {
+			continue
+		}
+		if lower == "private" {
+			hasPrivate = true
+		}
+		if lower == "no-store" {
+			hasNoStore = true
+		}
+		kept = append(kept, directive)
+	}
+	if !hasPrivate && !hasNoStore {
+		kept = append([]string{"private"}, kept...)
+	}
+	if len(kept) == 0 {
+		return "private, no-cache"
+	}
+	return strings.Join(kept, ", ")
+}
+
+func defaultSchemePort(scheme string) string {
+	if strings.EqualFold(scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(scheme, "http") {
+		return "80"
+	}
+	return ""
+}
+
+func sameOriginHostPort(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	pa := a.Port()
+	if pa == "" {
+		pa = defaultSchemePort(a.Scheme)
+	}
+	pb := b.Port()
+	if pb == "" {
+		pb = defaultSchemePort(b.Scheme)
+	}
+	return pa == pb
+}
+
+func sanitizeHeaderToken(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) > 32 {
+		s = s[:32]
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return ""
+		}
+	}
+	return s
+}
+
+func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w http.ResponseWriter, r *http.Request) {
 	target, err := targetURL(mapping.Target)
 	if err != nil {
 		http.Error(w, "映射目标无效", http.StatusBadGateway)
 		return
 	}
-	transport := &http.Transport{
-		DisableKeepAlives: true, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second,
-		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			return openTarget(ctx, session, address)
-		},
-	}
 	proxy := &httputil.ReverseProxy{
-		Transport:     transport,
+		Transport:     tunnel.transport,
 		FlushInterval: -1,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(target)
-			req.Out.Header.Set("X-Forwarded-Host", hostname)
+			req.Out.Header.Set("X-Forwarded-Host", publicHost)
 			req.Out.Header.Set("X-Forwarded-Proto", "https")
 			req.Out.Header.Del("Cookie")
 			for _, cookie := range req.In.Cookies() {
@@ -255,7 +402,7 @@ func (a *app) forward(session *yamux.Session, mapping route, hostname string, w 
 			}
 		},
 		ModifyResponse: func(response *http.Response) error {
-			response.Header.Set("Cache-Control", "private, no-store")
+			response.Header.Set("Cache-Control", privateCacheControl(response.Header.Get("Cache-Control")))
 			cookies := response.Cookies()
 			response.Header.Del("Set-Cookie")
 			for _, cookie := range cookies {
@@ -267,16 +414,16 @@ func (a *app) forward(session *yamux.Session, mapping route, hostname string, w 
 				}
 			}
 			location, err := response.Location()
-			if err == nil && strings.EqualFold(location.Host, target.Host) {
-				location.Scheme, location.Host = "https", hostname
+			if err == nil && sameOriginHostPort(location, target) {
+				location.Scheme, location.Host = "https", publicHost
 				response.Header.Set("Location", location.String())
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			log.Printf("proxy %s: %v", hostname, err)
+			log.Printf("proxy %s: %v", publicHost, err)
 			status := http.StatusBadGateway
-			if session.IsClosed() {
+			if tunnel.session.IsClosed() {
 				status = http.StatusServiceUnavailable
 			}
 			http.Error(w, fmt.Sprintf("转发失败 (%d)", status), status)

@@ -41,4 +41,4 @@ docker run --rm --platform linux/amd64 \
     fi
     cp "$package" "/export/package.$1"
   ' sh "$extension"
-cp "$staging/export/package.$extension" "$output/lanrelay-openwrt-$version-$target.$extension"
+cp "$staging/export/package.$extension" "$output/TunnelMX-$target.$extension"

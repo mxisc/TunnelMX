@@ -1,9 +1,9 @@
 package main
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,15 +13,15 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
 const workflow = "package-openwrt.yml"
-const packageLimit = 24 << 20
 
 var repoPattern = regexp.MustCompile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
@@ -33,13 +33,31 @@ type buildJob struct {
 
 type buildRow struct {
 	buildJob
-	Status, RunURL string
-	Download       bool
+	Status, RunURL, DownloadURL string
+	Poll                        bool
+}
+
+type cachedBuild struct {
+	run             workflowRun
+	artifactID      int64
+	artifactChecked bool
+	artifactMissing bool
+	expires         time.Time
 }
 
 type buildService struct {
-	repo, ref, token, base string
-	client                 *http.Client
+	repo, ref, token, base, accelerator string
+	client                              *http.Client
+	mu                                  sync.Mutex
+	cache                               map[string]cachedBuild
+}
+
+type dispatchRejectedError struct {
+	status int
+}
+
+func (e dispatchRejectedError) Error() string {
+	return fmt.Sprintf("GitHub dispatch: HTTP %d", e.status)
 }
 
 type workflowRun struct {
@@ -50,14 +68,16 @@ type workflowRun struct {
 }
 
 type pipelineSettings struct {
-	Repo, Ref, Token string
+	Repo, Ref, Token, Accelerator string
 }
 
 func configuredBuildService(settings *pipelineSettings) *buildService {
 	repo, token := os.Getenv("LANRELAY_GITHUB_REPO"), os.Getenv("LANRELAY_GITHUB_TOKEN")
 	ref := os.Getenv("LANRELAY_GITHUB_REF")
+	var accelerator string
 	if settings != nil {
 		repo, ref, token = settings.Repo, settings.Ref, settings.Token
+		accelerator = settings.Accelerator
 	}
 	if !repoPattern.MatchString(repo) || token == "" {
 		return nil
@@ -65,7 +85,7 @@ func configuredBuildService(settings *pipelineSettings) *buildService {
 	if ref == "" {
 		ref = "main"
 	}
-	return &buildService{repo: repo, ref: ref, token: token, base: "https://api.github.com",
+	return &buildService{repo: repo, ref: ref, token: token, accelerator: accelerator, base: "https://api.github.com",
 		client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
@@ -87,9 +107,13 @@ func (b *buildService) request(ctx context.Context, method, endpoint string, bod
 }
 
 func (b *buildService) dispatch(ctx context.Context, job buildJob, origin string) (int64, error) {
-	payload, err := json.Marshal(map[string]any{"ref": b.ref, "inputs": map[string]string{
-		"job_id": job.ID, "server_url": origin, "openwrt_version": job.Version, "target": job.Target,
-	}})
+	payload, err := json.Marshal(map[string]any{
+		"ref":                b.ref,
+		"return_run_details": true,
+		"inputs": map[string]string{
+			"job_id": job.ID, "server_url": origin, "openwrt_version": job.Version, "target": job.Target,
+		},
+	})
 	if err != nil {
 		return 0, err
 	}
@@ -99,7 +123,7 @@ func (b *buildService) dispatch(ctx context.Context, job buildJob, origin string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("GitHub dispatch: HTTP %d", resp.StatusCode)
+		return 0, dispatchRejectedError{status: resp.StatusCode}
 	}
 	if resp.StatusCode == http.StatusNoContent {
 		return 0, nil
@@ -160,6 +184,48 @@ func (b *buildService) jobRun(ctx context.Context, job buildJob) (workflowRun, e
 	return run, err
 }
 
+const buildCacheTTL = 5 * time.Minute
+
+func (b *buildService) getCached(jobID string) (cachedBuild, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cache == nil {
+		return cachedBuild{}, false
+	}
+	entry, ok := b.cache[jobID]
+	if !ok || !time.Now().Before(entry.expires) {
+		delete(b.cache, jobID)
+		return cachedBuild{}, false
+	}
+	return entry, true
+}
+
+func (b *buildService) putCached(jobID string, entry cachedBuild) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.cache == nil {
+		b.cache = make(map[string]cachedBuild)
+	}
+	if len(b.cache) > 128 {
+		now := time.Now()
+		for k, v := range b.cache {
+			if !now.Before(v.expires) {
+				delete(b.cache, k)
+			}
+		}
+	}
+	entry.expires = time.Now().Add(buildCacheTTL)
+	b.cache[jobID] = entry
+}
+
+func (b *buildService) formatArtifactLink(runID, artifactID int64) string {
+	link := fmt.Sprintf("https://github.com/%s/actions/runs/%d/artifacts/%d", b.repo, runID, artifactID)
+	if b.accelerator != "" {
+		link = strings.Replace(b.accelerator, "{url}", url.QueryEscape(link), 1)
+	}
+	return link
+}
+
 func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildService) []buildRow {
 	rows := make([]buildRow, 0, len(jobs))
 	for _, job := range jobs {
@@ -167,42 +233,113 @@ func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildServ
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Created.After(rows[j].Created) })
 	if len(rows) == 0 || service == nil {
-		return rows
+		return nil
 	}
-	timeout, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	runs, err := service.runs(timeout, rows[len(rows)-1].Created)
-	for index := range rows {
-		row := &rows[index]
-		if err != nil || row.Repo != service.repo {
-			row.Status = "暂时无法查询"
+
+	uncached := make([]int, 0, len(rows))
+	var oldestUncached time.Time
+	for i := range rows {
+		row := &rows[i]
+		if row.Repo != service.repo {
+			row.Status = ""
 			continue
 		}
-		run, ok := runs[row.ID]
-		if !ok && row.RunID > 0 {
-			if found, err := service.jobRun(timeout, row.buildJob); err == nil {
-				run, ok = found, true
+		if entry, ok := service.getCached(row.ID); ok && entry.run.Status == "completed" {
+			row.RunURL = fmt.Sprintf("https://github.com/%s/actions/runs/%d", service.repo, entry.run.ID)
+			if entry.run.Conclusion == "success" {
+				if entry.artifactMissing {
+					row.Status = ""
+					continue
+				}
+				if entry.artifactChecked && entry.artifactID > 0 {
+					row.DownloadURL = service.formatArtifactLink(entry.run.ID, entry.artifactID)
+					row.Status = "可下载"
+					continue
+				}
+			} else {
+				row.Status = "构建未成功 · " + entry.run.Conclusion
+				continue
 			}
 		}
-		if !ok {
-			if time.Since(row.Created) > 5*time.Minute {
-				row.Status = "未找到构建，请重试"
-			}
-			continue
-		}
-		row.RunURL = fmt.Sprintf("https://github.com/%s/actions/runs/%d", service.repo, run.ID)
-		switch {
-		case run.Conclusion == "success":
-			row.Status, row.Download = "可下载", true
-		case run.Status == "completed":
-			row.Status = "构建未成功 · " + run.Conclusion
-		case run.Status == "in_progress":
-			row.Status = "正在打包"
-		default:
-			row.Status = "已排队"
+		uncached = append(uncached, i)
+		if oldestUncached.IsZero() || row.Created.Before(oldestUncached) {
+			oldestUncached = row.Created
 		}
 	}
-	return rows
+
+	if len(uncached) > 0 {
+		timeout, cancel := context.WithTimeout(ctx, 6*time.Second)
+		defer cancel()
+		runs, runsErr := service.runs(timeout, oldestUncached)
+		type artifactLookup struct {
+			index int
+			run   workflowRun
+		}
+		var needArtifact []artifactLookup
+
+		for _, idx := range uncached {
+			row := &rows[idx]
+			if runsErr != nil {
+				row.Status, row.Poll = "无法连接 GitHub，请稍后刷新", true
+				continue
+			}
+			run, ok := runs[row.ID]
+			if !ok && row.RunID > 0 {
+				if found, err := service.jobRun(timeout, row.buildJob); err == nil {
+					run, ok = found, true
+				}
+			}
+			if !ok {
+				if time.Since(row.Created) > 5*time.Minute {
+					row.Status = "未找到构建，请重试"
+				} else {
+					row.Poll = true
+				}
+				continue
+			}
+			row.RunURL = fmt.Sprintf("https://github.com/%s/actions/runs/%d", service.repo, run.ID)
+			switch {
+			case run.Conclusion == "success":
+				needArtifact = append(needArtifact, artifactLookup{index: idx, run: run})
+			case run.Status == "completed":
+				row.Status = "构建未成功 · " + run.Conclusion
+				service.putCached(row.ID, cachedBuild{run: run})
+			case run.Status == "in_progress":
+				row.Status, row.Poll = "正在打包", true
+			default:
+				row.Status, row.Poll = "已排队", true
+			}
+		}
+
+		if len(needArtifact) > 0 {
+			sem := make(chan struct{}, 6)
+			var wg sync.WaitGroup
+			for _, item := range needArtifact {
+				wg.Add(1)
+				go func(it artifactLookup) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					artifactID, err := service.artifactID(timeout, it.run.ID, rows[it.index].buildJob)
+					row := &rows[it.index]
+					if err != nil {
+						row.Status, row.Poll = "产物查询超时，请刷新", true
+						return
+					}
+					if artifactID <= 0 {
+						row.Status = ""
+						service.putCached(row.ID, cachedBuild{run: it.run, artifactChecked: true, artifactMissing: true})
+						return
+					}
+					row.DownloadURL = service.formatArtifactLink(it.run.ID, artifactID)
+					row.Status = "可下载"
+					service.putCached(row.ID, cachedBuild{run: it.run, artifactID: artifactID, artifactChecked: true})
+				}(item)
+			}
+			wg.Wait()
+		}
+	}
+	return slices.DeleteFunc(rows, func(row buildRow) bool { return row.Status == "" })
 }
 
 func (a *app) buildHTTP(w http.ResponseWriter, r *http.Request) {
@@ -224,11 +361,19 @@ func (a *app) buildHTTP(w http.ResponseWriter, r *http.Request) {
 		if !parseForm(w, r, a.admin) {
 			return
 		}
-		if r.PostForm.Get("csrf") != digest(id) {
+		if subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(digest(id))) != 1 {
 			http.Error(w, "表单已失效", http.StatusForbidden)
 			return
 		}
 		version, target := r.PostForm.Get("version"), r.PostForm.Get("target")
+		switch version {
+		case "windows", "darwin", "linux":
+			if !strings.HasPrefix(target, version+"-") {
+				http.Error(w, "请选择与系统匹配的架构", http.StatusBadRequest)
+				return
+			}
+			version = "desktop"
+		}
 		if !validBuild(version, target) {
 			http.Error(w, "不支持的目标", http.StatusBadRequest)
 			return
@@ -276,6 +421,17 @@ func (a *app) createBuild(w http.ResponseWriter, r *http.Request, service *build
 	runID, err := service.dispatch(ctx, job, "https://"+a.admin)
 	if err != nil {
 		log.Printf("build dispatch %s: %v", job.ID, err)
+		var rejected dispatchRejectedError
+		if errors.As(err, &rejected) {
+			a.mu.Lock()
+			rollback := a.data
+			rollback.Builds = maps.Clone(rollback.Builds)
+			delete(rollback.Builds, job.ID)
+			if saveErr := a.save(rollback); saveErr != nil {
+				log.Printf("rollback build %s: %v", job.ID, saveErr)
+			}
+			a.mu.Unlock()
+		}
 		http.Error(w, "未能确认流水线已启动。可返回后台检查任务状态。", http.StatusBadGateway)
 		return
 	}
@@ -306,32 +462,35 @@ func (a *app) downloadBuild(w http.ResponseWriter, r *http.Request, service *bui
 		http.Error(w, "构建结果尚不可下载", http.StatusConflict)
 		return
 	}
-	ext := ".ipk"
-	switch job.Version {
-	case "25.12":
-		ext = ".apk"
-	case "desktop":
-		ext = ".zip"
-	}
-	name, content, err := service.packageFile(r.Context(), run.ID, job.ID, ext)
-	if err != nil {
-		log.Printf("download build %s: %v", job.ID, err)
+	link, err := service.artifactURL(r.Context(), run.ID, job)
+	if err != nil || link == "" {
 		http.Error(w, "安装包暂不可用或已过期", http.StatusBadGateway)
 		return
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(content))
+	http.Redirect(w, r, link, http.StatusSeeOther)
 }
 
-func (b *buildService) packageFile(ctx context.Context, runID int64, jobID, ext string) (string, []byte, error) {
-	resp, err := b.request(ctx, "GET", fmt.Sprintf("runs/%d/artifacts?name=lanrelay-%s", runID, jobID), nil)
+func validAccelerator(template string) bool {
+	if template == "" {
+		return true
+	}
+	if len(template) > 2048 || strings.Count(template, "{url}") != 1 || strings.ContainsAny(template, " \t\r\n") {
+		return false
+	}
+	parsed, err := url.Parse(strings.Replace(template, "{url}", "tunnelmx-source-url", 1))
+	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil &&
+		parsed.Fragment == "" && !strings.Contains(parsed.Host, "tunnelmx-source-url") &&
+		(strings.Contains(parsed.Path, "tunnelmx-source-url") || strings.Contains(parsed.RawQuery, "tunnelmx-source-url"))
+}
+
+func (b *buildService) artifactID(ctx context.Context, runID int64, job buildJob) (int64, error) {
+	resp, err := b.request(ctx, "GET", fmt.Sprintf("runs/%d/artifacts", runID), nil)
 	if err != nil {
-		return "", nil, err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", nil, errors.New("artifact list unavailable")
+		return 0, errors.New("artifact list unavailable")
 	}
 	var listing struct {
 		Artifacts []struct {
@@ -341,72 +500,32 @@ func (b *buildService) packageFile(ctx context.Context, runID int64, jobID, ext 
 		}
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&listing); err != nil {
-		return "", nil, err
+		return 0, err
 	}
+	target, extension := job.Target, ".ipk"
+	switch job.Version {
+	case "25.12":
+		extension = ".apk"
+	case "desktop":
+		extension = ".zip"
+		if target == "linux-arm" {
+			target = "linux-armv7"
+		}
+	}
+	name := "TunnelMX-" + target + extension
 	for _, artifact := range listing.Artifacts {
-		if artifact.Expired || artifact.Name != "lanrelay-"+jobID {
+		if artifact.ID <= 0 || artifact.Expired || artifact.Name != name {
 			continue
 		}
-		return b.artifactFile(ctx, artifact.ID, ext)
+		return artifact.ID, nil
 	}
-	return "", nil, errors.New("artifact missing or expired")
+	return 0, nil
 }
 
-func (b *buildService) artifactFile(ctx context.Context, id int64, ext string) (string, []byte, error) {
-	resp, err := b.request(ctx, "GET", fmt.Sprintf("artifacts/%d/zip", id), nil)
-	if err != nil {
-		return "", nil, err
+func (b *buildService) artifactURL(ctx context.Context, runID int64, job buildJob) (string, error) {
+	id, err := b.artifactID(ctx, runID, job)
+	if err != nil || id <= 0 {
+		return "", err
 	}
-	defer resp.Body.Close()
-	location, err := resp.Location()
-	if resp.StatusCode != http.StatusFound || err != nil || location.Scheme != "https" || location.Host == "" || location.User != nil {
-		return "", nil, errors.New("GitHub did not provide an HTTPS download")
-	}
-	req, err := http.NewRequestWithContext(ctx, "GET", location.String(), nil)
-	if err != nil {
-		return "", nil, err
-	}
-	downloadClient := *b.client
-	downloadClient.Timeout = 3 * time.Minute
-	download, err := downloadClient.Do(req)
-	if err != nil {
-		return "", nil, err
-	}
-	defer download.Body.Close()
-	if download.StatusCode != http.StatusOK {
-		return "", nil, errors.New("artifact download failed")
-	}
-	archive, err := io.ReadAll(io.LimitReader(download.Body, packageLimit+1))
-	if err != nil {
-		return "", nil, err
-	}
-	if len(archive) > packageLimit {
-		return "", nil, errors.New("artifact is too large")
-	}
-	return unpackPackage(archive, ext)
-}
-
-func unpackPackage(archive []byte, ext string) (string, []byte, error) {
-	reader, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
-	if err != nil {
-		return "", nil, err
-	}
-	if len(reader.File) != 1 {
-		return "", nil, errors.New("expected exactly one installation package")
-	}
-	entry := reader.File[0]
-	name := path.Base(entry.Name)
-	if !strings.HasPrefix(name, "lanrelay") || !strings.HasSuffix(name, ext) || !entry.Mode().IsRegular() || entry.UncompressedSize64 > packageLimit {
-		return "", nil, errors.New("invalid installation package")
-	}
-	file, err := entry.Open()
-	if err != nil {
-		return "", nil, err
-	}
-	defer file.Close()
-	content, err := io.ReadAll(io.LimitReader(file, packageLimit+1))
-	if len(content) > packageLimit {
-		return "", nil, errors.New("installation package is too large")
-	}
-	return name, content, err
+	return b.formatArtifactLink(runID, id), nil
 }

@@ -14,9 +14,13 @@ type packageTarget struct {
 
 func packageTargets(platform string) []packageTarget {
 	var targets []packageTarget
-	for _, line := range strings.Split(strings.TrimSpace(packageCatalog), "\n") {
+	for _, rawLine := range strings.Split(strings.TrimSpace(packageCatalog), "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(rawLine, "\r"))
+		if line == "" {
+			continue
+		}
 		fields := strings.Split(line, "|")
-		if fields[0] == platform {
+		if len(fields) >= 3 && fields[0] == platform {
 			targets = append(targets, packageTarget{fields[1], fields[2]})
 		}
 	}
