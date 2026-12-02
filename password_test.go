@@ -69,7 +69,7 @@ func TestPasswordChanges(t *testing.T) {
 	}
 	expectCode(t, request(session, "admin", "incorrect-password", newAdmin, newAdmin), 401)
 	expectCode(t, request(session, "admin", oldAdmin, newAdmin, "confirmation-mismatch"), 400)
-	expectCode(t, request(session, "admin", oldAdmin, oldViewer, oldViewer), 400)
+	expectCode(t, request(session, "admin", oldAdmin, oldAdmin, oldAdmin), 400)
 
 	updated := request(session, "admin", oldAdmin, newAdmin, newAdmin)
 	expectCode(t, updated, 303)
@@ -144,20 +144,10 @@ func TestPasswordChanges(t *testing.T) {
 	dash := adminRequest(reloaded, adminSess, http.MethodGet, "/", nil)
 	_, changeNonce := extractChallenge(t, dash.Body.String())
 	changeProof := computeLoginProof(t, reloaded.data.AdminHash, changeNonce, newAdmin)
-	const thirdViewer = "third-viewer-password-secret"
-	thirdDigest := passwordDigestPrefix + digest(thirdViewer)
-	// Reject setting new viewer password equal to current admin password via sha256: digest.
+	sharedDigest := passwordDigestPrefix + digest(newAdmin)
 	expectCode(t, adminRequest(reloaded, adminSess, http.MethodPost, "/", url.Values{
 		"action": {"password-change"}, "password_type": {"viewer"},
-		"current_password": {changeProof}, "new_password": {passwordDigestPrefix + digest(newAdmin)}, "confirm_password": {passwordDigestPrefix + digest(newAdmin)},
-	}), 400)
-	// Fresh challenge for valid changePassword.
-	dash2 := adminRequest(reloaded, adminSess, http.MethodGet, "/", nil)
-	_, changeNonce2 := extractChallenge(t, dash2.Body.String())
-	changeProof2 := computeLoginProof(t, reloaded.data.AdminHash, changeNonce2, newAdmin)
-	expectCode(t, adminRequest(reloaded, adminSess, http.MethodPost, "/", url.Values{
-		"action": {"password-change"}, "password_type": {"viewer"},
-		"current_password": {changeProof2}, "new_password": {thirdDigest}, "confirm_password": {thirdDigest},
+		"current_password": {changeProof}, "new_password": {sharedDigest}, "confirm_password": {sharedDigest},
 	}), 303)
-	expectCode(t, adminRequest(reloaded, "", http.MethodPost, viewerPath, url.Values{"password": {thirdViewer}}), 303)
+	expectCode(t, adminRequest(reloaded, "", http.MethodPost, viewerPath, url.Values{"password": {newAdmin}}), 303)
 }

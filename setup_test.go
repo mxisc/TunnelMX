@@ -52,8 +52,8 @@ func TestFirstRunSetup(t *testing.T) {
 	// Setup also accepts sha256: digests from the browser so plaintext passwords are not sent.
 	shaForm := url.Values{
 		"admin": {"Panel.Example.Test"}, "domain": {"panel.example.test"},
-		"admin_password": {passwordDigestPrefix + digest("first-admin-password")},
-		"viewer_password": {passwordDigestPrefix + digest("first-viewer-password")},
+		"admin_password":  {passwordDigestPrefix + digest("first-admin-password")},
+		"viewer_password": {passwordDigestPrefix + digest("first-admin-password")},
 	}
 	completed := request(http.MethodPost, "bootstrap.example.test", shaForm)
 	expectCode(t, completed, 200)

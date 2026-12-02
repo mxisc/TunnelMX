@@ -86,13 +86,6 @@ const passwordScript = `
           throw new Error("两次输入的新密码需一致");
         }
 
-        const setupAdmin = values.get("admin_password");
-        const setupViewer = values.get("viewer_password");
-        if (setupAdmin && setupViewer && setupAdmin.value === setupViewer.value) {
-          active = setupViewer;
-          throw new Error("管理员密码和访客密码需不同");
-        }
-
         for (const field of fields) {
           active = field;
           const bytes = encoder.encode(field.value);

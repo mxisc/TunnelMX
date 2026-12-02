@@ -645,10 +645,6 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     <a class="brand" href="/">{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">三步完成部署。</h2>
-      <div class="art-badges">
-        <span class="art-badge">单二进制运行</span>
-        <span class="art-badge">PBKDF2-SHA256</span>
-      </div>
     </div>
   </aside>
   <div class="auth-form">

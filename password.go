@@ -164,13 +164,6 @@ func (a *app) verifyAuthCredential(scope, hash, supplied string) (bool, string) 
 	return true, ""
 }
 
-func matchesStoredPassword(hash, replacement, replacementDigest string) bool {
-	if legacyPassword(hash) {
-		return verifyPassword(hash, replacement)
-	}
-	return passwordHashDigest(hash, replacementDigest)
-}
-
 func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID string) {
 	current, replacement := r.PostForm.Get("current_password"), r.PostForm.Get("new_password")
 	target := r.PostForm.Get("password_type")
@@ -204,12 +197,12 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 		http.Error(w, "当前管理员密码不正确或会话已失效", http.StatusUnauthorized)
 		return
 	}
-	if target == "admin" && legacyPassword(viewerHash) && strings.HasPrefix(replacement, passwordDigestPrefix) {
-		http.Error(w, "请先用访客密码登录一次，或更新访客密码，然后再修改管理员密码", http.StatusConflict)
-		return
+	previousHash := viewerHash
+	if target == "admin" {
+		previousHash = adminHash
 	}
-	if matchesStoredPassword(adminHash, replacement, replacementDigest) || matchesStoredPassword(viewerHash, replacement, replacementDigest) {
-		http.Error(w, "新密码需与当前管理员和访客密码不同", http.StatusBadRequest)
+	if passwordHashDigest(previousHash, replacementDigest) || (legacyPassword(previousHash) && verifyPassword(previousHash, replacement)) {
+		http.Error(w, "新密码需与此账号的当前密码不同", http.StatusBadRequest)
 		return
 	}
 	hash := hashPassword(replacementDigest)
