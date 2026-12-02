@@ -15,6 +15,17 @@ func servePackageSelector(w http.ResponseWriter, r *http.Request) {
 
 const packageSelectorScript = `
 (() => {
+  const error = document.querySelector("[data-panel-error]");
+  if (!error) return;
+  const section = document.getElementById(error.dataset.panelError);
+  if (section) {
+    window.history.replaceState(null, "", "/");
+    window.location.replace("/#" + section.id);
+  }
+  error.focus({ preventScroll: true });
+})();
+
+(() => {
   const form = document.getElementById("package-build-form");
   if (!form) return;
   const system = form.elements.namedItem("version");

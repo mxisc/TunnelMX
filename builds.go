@@ -220,10 +220,14 @@ func (b *buildService) putCached(jobID string, entry cachedBuild) {
 
 func (b *buildService) formatArtifactLink(runID, artifactID int64) string {
 	link := fmt.Sprintf("https://github.com/%s/actions/runs/%d/artifacts/%d", b.repo, runID, artifactID)
-	if b.accelerator != "" {
-		link = strings.Replace(b.accelerator, "{url}", url.QueryEscape(link), 1)
+	prefix, suffix, ok := strings.Cut(b.accelerator, "{url}")
+	if !ok {
+		return link
 	}
-	return link
+	if strings.Contains(prefix, "?") {
+		link = url.QueryEscape(link)
+	}
+	return prefix + link + suffix
 }
 
 func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildService) []buildRow {

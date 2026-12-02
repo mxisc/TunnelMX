@@ -29,7 +29,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
 		if strings.HasPrefix(r.URL.Path, internal+"oauth/") {
-			a.oauth(w, r)
+			serveBrowserPage(w, r, a.oauth, nil)
 			return
 		}
 		switch r.URL.Path {
@@ -38,7 +38,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case internal + "update":
 			a.updateEndpoint(w, r)
 		case internal + "build":
-			a.buildHTTP(w, r)
+			serveBrowserPage(w, r, a.buildHTTP, a.panel)
 		case internal + "password.js":
 			servePasswordScript(w, r)
 		case internal + "package-selector.js":
@@ -46,11 +46,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case internal + "connect":
 			a.connect(w, r)
 		case internal + "visit":
-			a.visit(w, r)
+			serveBrowserPage(w, r, a.visit, nil)
 		case "/":
-			a.panel(w, r)
+			serveBrowserPage(w, r, a.panel, a.panel)
 		default:
-			http.NotFound(w, r)
+			writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		}
 		return
 	}
@@ -59,7 +59,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mapping, exists := a.data.Routes[hostname]
 	if !exists {
 		a.mu.Unlock()
-		http.NotFound(w, r)
+		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		return
 	}
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
@@ -74,7 +74,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if id == "" {
-			http.Error(w, "访问链接已失效", http.StatusForbidden)
+			writeBrowserError(w, r, "访问链接已失效", http.StatusForbidden)
 			return
 		}
 		setSession(w, id)
@@ -83,7 +83,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, internal) {
 		a.mu.Unlock()
-		http.NotFound(w, r)
+		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		return
 	}
 	allowed := a.valid(readSession(r), mapping.Revision, false)
@@ -93,7 +93,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !allowed {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "请先在浏览器中登录", http.StatusUnauthorized)
+			writeBrowserError(w, r, "请先在浏览器中登录", http.StatusUnauthorized)
 			return
 		}
 		query := url.Values{"host": {hostname}, "next": {r.URL.RequestURI()}}
@@ -101,7 +101,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tunnel == nil || tunnel.session == nil || tunnel.session.IsClosed() {
-		http.Error(w, "设备离线", http.StatusServiceUnavailable)
+		writeBrowserError(w, r, "设备离线", http.StatusServiceUnavailable)
 		return
 	}
 	a.forward(tunnel, mapping, hostWithPort(hostname, r.Host), w, r)
@@ -384,7 +384,7 @@ func sanitizeHeaderToken(raw string) string {
 func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w http.ResponseWriter, r *http.Request) {
 	target, err := targetURL(mapping.Target)
 	if err != nil {
-		http.Error(w, "映射目标无效", http.StatusBadGateway)
+		writeBrowserError(w, r, "映射目标无效", http.StatusBadGateway)
 		return
 	}
 	proxy := &httputil.ReverseProxy{
@@ -420,13 +420,13 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 			}
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("proxy %s: %v", publicHost, err)
 			status := http.StatusBadGateway
 			if tunnel.session.IsClosed() {
 				status = http.StatusServiceUnavailable
 			}
-			http.Error(w, fmt.Sprintf("转发失败 (%d)", status), status)
+			writeBrowserError(w, r, fmt.Sprintf("转发失败 (%d)", status), status)
 		},
 	}
 	proxy.ServeHTTP(w, r)

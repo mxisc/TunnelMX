@@ -149,6 +149,18 @@ func TestBuildDispatchStatusAndDownload(t *testing.T) {
 		!strings.Contains(accelerated.Body.String(), "复制链接") {
 		t.Fatal("dashboard did not render the accelerated link")
 	}
+	app.build.accelerator = "https://proxy.example/{url}"
+	pathLink := "https://proxy.example/" + link
+	accelerated = adminRequest(app, session, "GET", "/?fragment=package-jobs", nil)
+	expectCode(t, accelerated, 200)
+	if !strings.Contains(accelerated.Body.String(), pathLink) {
+		t.Fatal("dashboard did not preserve the GitHub URL in the proxy path")
+	}
+	download = adminRequest(app, session, "GET", internal+"build?id="+id, nil)
+	expectCode(t, download, 303)
+	if download.Header().Get("Location") != pathLink {
+		t.Fatal("download did not redirect to the path-based proxy URL")
+	}
 	mu.Lock()
 	newArtifactName = false
 	mu.Unlock()
@@ -229,4 +241,50 @@ func TestPipelineSettings(t *testing.T) {
 	}
 	form.Set("repo", "owner/another")
 	expectCode(t, adminRequest(a, session, "POST", "/", form), 400)
+}
+
+func TestBrowserErrors(t *testing.T) {
+	a, session := testAdmin(t)
+	const message = "GitHub 加速链接必须是 HTTPS 地址"
+	form := url.Values{
+		"csrf": {digest(session)}, "action": {"pipeline-save"}, "repo": {"owner/lanrelay"},
+		"ref": {"release"}, "token": {"test-secret"}, "accelerator": {"http://proxy.example/{url}"},
+	}
+	request := func(method, path, accept string, values url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(method, "https://"+a.admin+path, strings.NewReader(values.Encode()))
+		r.Header.Set("Origin", "https://"+a.admin)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Accept", accept)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
+		result := httptest.NewRecorder()
+		a.ServeHTTP(result, r)
+		return result
+	}
+
+	panel := request(http.MethodPost, "/", "text/html", form)
+	expectCode(t, panel, http.StatusBadRequest)
+	body := panel.Body.String()
+	if !strings.Contains(body, message) || !strings.Contains(body, `data-panel-error="pipeline"`) ||
+		!strings.Contains(body, form.Get("accelerator")) || strings.Contains(body, form.Get("token")) {
+		t.Fatal("expected the settings error and non-secret fields in the admin panel")
+	}
+
+	build := request(http.MethodPost, internal+"build", "text/html", nil)
+	expectCode(t, build, http.StatusServiceUnavailable)
+	if !strings.Contains(build.Body.String(), `data-panel-error="packages"`) {
+		t.Fatal("expected the build error in the admin panel")
+	}
+
+	missing := request(http.MethodGet, "/missing", "text/html", nil)
+	expectCode(t, missing, http.StatusNotFound)
+	if !strings.Contains(missing.Body.String(), "找不到此页面") || !strings.Contains(missing.Body.String(), "返回首页") {
+		t.Fatal("expected an HTML error page with a way back")
+	}
+
+	plain := request(http.MethodPost, "/", "*/*", form)
+	expectCode(t, plain, http.StatusBadRequest)
+	if !strings.HasPrefix(plain.Header().Get("Content-Type"), "text/plain") || !strings.Contains(plain.Body.String(), message) {
+		t.Fatal("expected plain text for non-browser clients")
+	}
 }

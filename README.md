@@ -90,7 +90,7 @@ go build -o lanrelay .
 
 配置生效后，打开 **客户端安装包**。OpenWrt 24.10 生成 IPK，25.12 生成 APK，按软路由显示的固件目标选择。Windows、macOS 和 Linux 选择系统及架构后下载 ZIP，解压后运行 `start.cmd` 或 `./start.sh` 即可登记。包内带当前 Server 地址。构建成功后，点「下载」直接获取安装包，或点「复制链接」复制下载地址。GitHub 产物保留七天，私有仓库要求浏览器已登录有访问权限的 GitHub 账号。
 
-可在「流水线设置」填写 GitHub 加速链接，例如 `https://proxy.example/?url={url}`。面板将 `{url}` 替换成 URL 编码后的 GitHub 产物地址，「下载」和「复制链接」都会使用加速地址。加速服务需支持 GitHub Actions 产物及该仓库的访问权限。留空即使用 GitHub 原始下载地址。
+可在「流水线设置」填写 GitHub 加速链接，例如 `https://proxy.example/{url}`。路径中的 `{url}` 直接替换为 GitHub 产物地址，查询参数中的 `{url}`（例如 `?url={url}`）则使用 URL 编码，「下载」和「复制链接」都会使用加速地址。加速服务需支持 GitHub Actions 产物及该仓库的访问权限。留空即使用 GitHub 原始下载地址。
 
 工作流按源码和 CPU 架构缓存编译好的静态 Agent，只在没有匹配缓存时编译。OpenWrt 打包始终在 GitHub runner 使用 OpenWrt SDK 完成。公网 Server 只向 GitHub 传当前 HTTPS 管理域名、固件系列、设备目标和任务 ID，工作流直接上传单个 `.ipk`、`.apk` 或桌面端 `.zip` 产物，后台提供对应下载链接。
 

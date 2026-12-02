@@ -639,6 +639,15 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 </div>
 </body></html>{{end}}
 
+{{define "request-error"}}{{template "head"}}<body class="auth-body">
+<div class="simple-card">
+  <span class="big-icon">{{template "i-alert"}}</span>
+  <h1>请求未完成</h1>
+  <p>{{.LoginError}}</p>
+  <a class="btn primary" href="{{.GuestRetry}}">返回首页</a>
+</div>
+</body></html>{{end}}
+
 {{define "setup"}}{{template "head"}}<body class="auth-body">
 <div class="auth-card setup-card">
   <aside class="auth-art">
@@ -725,6 +734,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
         <div class="stat"><span class="stat-icon slate">{{template "i-shield"}}</span><div class="stat-body"><span>访客认证方式</span><strong>{{.EnabledMethods}}</strong><small>{{if .GuestPassword}}密码登录已启用{{else}}仅第三方登录{{end}}</small></div></div>
       </div>
 
+      {{if .PanelError}}<div class="alert mb" role="alert" tabindex="-1" data-panel-error="{{.ErrorSection}}">{{template "i-alert"}}<span>{{.PanelError}}</span></div>{{end}}
       <section class="pane" id="devices">
         <div class="card pane-card">
           <div class="card-head">
@@ -891,7 +901,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
                   <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
                   <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
                   <label class="field"><span class="label">GitHub 访问令牌</span><input type="password" name="token" maxlength="512" autocomplete="new-password" {{if .BuildReady}}placeholder="留空保留现有令牌"{{else}}placeholder="需要仓库 Actions 写权限" required{{end}}></label>
-                  <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
+                  <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://proxy.example/{url}" maxlength="2048"></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" name="action" value="pipeline-save">保存流水线设置</button></div>
               </form>
@@ -905,7 +915,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               <div class="guide-list" style="margin-top:0">
                 <div class="guide-item"><span class="guide-num">1</span><div><b>工作流文件</b>仓库默认分支需包含 <code>.github/workflows/package-openwrt.yml</code>，且已启用 GitHub Actions。</div></div>
                 <div class="guide-item"><span class="guide-num">2</span><div><b>令牌权限</b>建议使用仅授权目标仓库的细粒度 PAT，只需勾选 <code>Actions: Read &amp; Write</code>。更换仓库时需重填令牌。</div></div>
-                <div class="guide-item"><span class="guide-num">3</span><div><b>下载加速</b>加速模板需包含 <code>{url}</code> 占位符（例如 <code>https://proxy.example/?url={url}</code>），将同时作用于「下载」与「复制链接」。</div></div>
+                <div class="guide-item"><span class="guide-num">3</span><div><b>下载加速</b>加速模板需包含 <code>{url}</code> 占位符（例如 <code>https://proxy.example/{url}</code>），将同时作用于「下载」与「复制链接」。</div></div>
               </div>
             </div>
           </aside>
@@ -939,7 +949,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
                     <option value="canary" {{if eq .UpdateChannel "canary"}}selected{{end}}>canary（每日构建）</option>
                   </select>{{template "i-chevron"}}</span></label>
                   <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
-                  <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
+                  <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://proxy.example/{url}" maxlength="2048"></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
               </form>

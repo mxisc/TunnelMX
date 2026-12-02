@@ -60,7 +60,7 @@ func (g *firstRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path != "/" {
-		http.NotFound(w, r)
+		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -70,10 +70,10 @@ func (g *firstRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		render(w, "setup", page{})
 	case http.MethodPost:
-		g.complete(w, r)
+		serveBrowserPage(w, r, g.complete, nil)
 	default:
 		w.Header().Set("Allow", "GET, POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeBrowserError(w, r, "method not allowed", http.StatusMethodNotAllowed)
 	}
 }
 

@@ -23,6 +23,7 @@ type routeRow struct {
 }
 
 type page struct {
+	PanelError, ErrorSection                           string
 	LegacyPassword                                     bool
 	AuthSalt, AuthNonce                                string
 	LoginError                                         string
@@ -51,6 +52,7 @@ type page struct {
 }
 
 func (a *app) panel(w http.ResponseWriter, r *http.Request) {
+	failure, _ := r.Context().Value(browserErrorKey{}).(browserError)
 	id := readSession(r)
 	a.mu.Lock()
 	signedIn := a.valid(id, "admin", false)
@@ -71,13 +73,14 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodGet && !signedIn {
 		nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
-		render(w, "login", page{LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce})
+		renderStatus(w, "login", page{LoginError: failure.message, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, failure.status)
 		return
 	}
 	if r.Method == http.MethodGet {
 		a.mu.Lock()
 		changeNonce, changeSalt := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
 		view := page{
+			PanelError: failure.message, ErrorSection: failure.section,
 			LegacyPassword:  legacyPassword(adminHash),
 			AuthSalt:        changeSalt,
 			AuthNonce:       changeNonce,
@@ -204,7 +207,12 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			return view.Devices[i].ID < view.Devices[j].ID
 		})
 		sort.Slice(view.Routes, func(i, j int) bool { return view.Routes[i].Hostname < view.Routes[j].Hostname })
-		render(w, "panel", view)
+		if failure.section == "pipeline" {
+			view.BuildRepo = r.PostForm.Get("repo")
+			view.BuildRef = r.PostForm.Get("ref")
+			view.BuildAccelerator = r.PostForm.Get("accelerator")
+		}
+		renderStatus(w, "panel", view, failure.status)
 		return
 	}
 	if r.Method != http.MethodPost {
