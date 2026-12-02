@@ -15,7 +15,7 @@ import (
 )
 
 func validPasswordLength(password string) bool {
-	return len(password) >= 12 && len(password) <= 72
+	return len(password) >= 10 && len(password) <= 32
 }
 
 const (
@@ -83,9 +83,9 @@ func verifyPasswordProof(hash, nonce, proof string) bool {
 	return subtle.ConstantTimeCompare([]byte(expectedProof), []byte(proof)) == 1
 }
 
-// verifyPassword validates only raw plaintext passwords (12–72 bytes).
+// verifyPassword accepts the previous maximum so existing passwords can still be used.
 func verifyPassword(hash, supplied string) bool {
-	if !validPasswordLength(supplied) {
+	if len(supplied) < 10 || len(supplied) > 72 {
 		return false
 	}
 	if legacyPassword(hash) {
@@ -181,7 +181,7 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	replacementDigest, valid := passwordDigest(replacement)
 	confirmation, confirmed := passwordDigest(r.PostForm.Get("confirm_password"))
 	if !valid || !confirmed || replacementDigest != confirmation {
-		http.Error(w, "两次输入的新密码需一致，且长度为 12–72 字节", http.StatusBadRequest)
+		http.Error(w, "两次输入的新密码需一致，且长度为 10–32 字节", http.StatusBadRequest)
 		return
 	}
 	select {

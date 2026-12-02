@@ -73,8 +73,8 @@ const passwordScript = `
         for (const field of fields) {
           active = field;
           const bytes = encoder.encode(field.value);
-          if (field.hasAttribute("data-new-password") && (bytes.length < 12 || bytes.length > 72)) {
-            throw new Error("密码需为 12–72 字节");
+          if (field.hasAttribute("data-new-password") && (bytes.length < 10 || bytes.length > 32)) {
+            throw new Error("密码需为 10–32 字节");
           }
           values.set(field.dataset.passwordName, field);
         }

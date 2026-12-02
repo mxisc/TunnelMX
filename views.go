@@ -585,7 +585,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     <p class="auth-desc">输入管理员密码以管理内网设备、域名映射与访客权限。</p>
     <form method="post" class="form-list">
       <label class="field"><span class="label">管理员密码</span>
-        <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" placeholder="请输入管理员密码" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
+        <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
       </label>
       {{if .LoginError}}<div class="alert" id="login-error" role="alert">{{template "i-alert"}}<span>{{.LoginError}}</span></div>{{end}}
       <button class="btn primary block">登录控制台</button>
@@ -614,7 +614,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     {{if .GuestPassword}}
     <form method="post" class="form-list">
       <label class="field"><span class="label">访问密码</span>
-        <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" placeholder="请输入访问密码" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
+        <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
       </label>
       {{if .LoginError}}<div class="alert" id="login-error" role="alert">{{template "i-alert"}}<span>{{.LoginError}}</span></div>{{end}}
       <button class="btn primary block">验证并访问</button>
@@ -668,10 +668,10 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
       </div>
       <div class="form-cols">
         <label class="field"><span class="label">管理员密码</span>
-          <input id="setup-password" data-password-name="admin_password" data-new-password type="password" minlength="12" maxlength="72" autocomplete="new-password" placeholder="12–72 字节" required>
+          <input id="setup-password" data-password-name="admin_password" data-new-password type="password" minlength="10" maxlength="32" autocomplete="new-password" required>
         </label>
         <label class="field"><span class="label">访客密码</span>
-          <input id="setup-viewer" data-password-name="viewer_password" data-new-password type="password" minlength="12" maxlength="72" autocomplete="new-password" placeholder="12–72 字节（需不同）" required>
+          <input id="setup-viewer" data-password-name="viewer_password" data-new-password type="password" minlength="10" maxlength="32" autocomplete="new-password" required>
         </label>
       </div>
       <button class="btn primary block">完成初始化</button>
@@ -1041,8 +1041,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
                 <div class="form-cols">
                   <label class="field"><span class="label">密码类型</span><span class="select"><select name="password_type"><option value="admin">管理员密码</option><option value="viewer">访客密码</option></select>{{template "i-chevron"}}</span></label>
                   <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
-                  <label class="field"><span class="label">新密码</span><input type="password" data-password-name="new_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="12–72 字节" required></label>
-                  <label class="field"><span class="label">确认新密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="再次输入新密码" required></label>
+                  <label class="field"><span class="label">新密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                  <label class="field"><span class="label">确认新密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存密码</button></div>
               </form>

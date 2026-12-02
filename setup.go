@@ -20,7 +20,7 @@ func initialState(admin, domain, adminPassword, viewerPassword string) (state, e
 	adminDigest, adminValid := passwordDigest(adminPassword)
 	viewerDigest, viewerValid := passwordDigest(viewerPassword)
 	if !adminValid || !viewerValid || adminDigest == viewerDigest {
-		return state{}, errors.New("管理员密码和访客密码需不同，每个 12–72 字节")
+		return state{}, errors.New("管理员密码和访客密码需不同，每个 10–32 字节")
 	}
 	return state{
 		Admin: admin, Domain: domain, AdminHash: hashPassword(adminDigest), ViewerHash: hashPassword(viewerDigest),
