@@ -49,10 +49,9 @@ func TestFirstRunSetup(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("invalid setup created state")
 	}
-	form.Set("domain", "tunnel.example.test")
 	// Setup also accepts sha256: digests from the browser so plaintext passwords are not sent.
 	shaForm := url.Values{
-		"admin": {"Panel.Example.Test"}, "domain": {"tunnel.example.test"},
+		"admin": {"Panel.Example.Test"}, "domain": {"panel.example.test"},
 		"admin_password": {passwordDigestPrefix + digest("first-admin-password")},
 		"viewer_password": {passwordDigestPrefix + digest("first-viewer-password")},
 	}

@@ -14,8 +14,8 @@ import (
 func initialState(admin, domain, adminPassword, viewerPassword string) (state, error) {
 	admin = strings.ToLower(strings.TrimSpace(admin))
 	domain = strings.ToLower(strings.TrimSpace(domain))
-	if !validDomain(admin) || !validDomain(domain) || admin == domain || strings.HasSuffix(admin, "."+domain) {
-		return state{}, errors.New("请填写有效的域名，后台域名需位于泛域名范围外")
+	if !validDomain(admin) || !validDomain(domain) || strings.HasSuffix(admin, "."+domain) {
+		return state{}, errors.New("请填写有效的域名，后台域名可与泛域名后缀相同，或位于泛域名范围外")
 	}
 	adminDigest, adminValid := passwordDigest(adminPassword)
 	viewerDigest, viewerValid := passwordDigest(viewerPassword)
