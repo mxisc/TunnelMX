@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,6 +100,17 @@ func TestGatewayLifecycle(t *testing.T) {
 	}
 	status(request("POST", admin, "/", "", url.Values{"password": {"test-admin-password"}}), 303)
 	adminSession := login.Cookies()[0].Value
+	if login.Cookies()[0].MaxAge != 72*3600 {
+		t.Fatalf("expected 3-day cookie MaxAge (%d), got %d", 72*3600, login.Cookies()[0].MaxAge)
+	}
+	restarted, err := loadApp(path)
+	if err != nil || !restarted.valid(adminSession, "admin", false) {
+		t.Fatal("admin session did not persist across restart", err)
+	}
+	rawDisk, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(rawDisk), adminSession) {
+		t.Fatal("raw admin session cookie must not be stored in plaintext on disk")
+	}
 	csrf := digest(adminSession)
 	config := agentConfig{Server: gateway.URL, Device: secret()[:24], Token: secret()}
 	enrollRequest, err := http.NewRequest(http.MethodPost, gateway.URL+internal+"enroll", strings.NewReader(`{"name":"test router"}`))
@@ -140,6 +152,10 @@ func TestGatewayLifecycle(t *testing.T) {
 	grant := request("GET", host, grantURL.RequestURI(), "", nil)
 	status(grant, 303)
 	visitor := grant.Cookies()[0].Value
+	restartedGuest, err := loadApp(path)
+	if err != nil || !restartedGuest.valid(visitor, reloaded.data.Routes[host].Revision, false) {
+		t.Fatal("guest session did not persist across restart", err)
+	}
 	status(request("GET", host, grantURL.RequestURI(), "", nil), 403)
 	status(request("GET", host, "/files", visitor, nil), 503)
 	status(request("GET", "missing.tunnel.example.test", "/", "", nil), 404)

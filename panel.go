@@ -14,8 +14,8 @@ import (
 )
 
 type deviceRow struct {
-	ID, Name, Review, Version, Platform string
-	Online                              bool
+	ID, Name, Review, Version, Platform, UpdateStatus string
+	Online                                            bool
 }
 
 type routeRow struct {
@@ -91,11 +91,11 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		for key, value := range a.data.Devices {
 			tunnel := a.tunnels[key]
 			online := tunnel != nil && tunnel.session != nil && !tunnel.session.IsClosed()
-			var ver, plat string
+			var ver, plat, upStatus string
 			if online {
-				ver, plat = tunnel.version, tunnel.platform
+				ver, plat, upStatus = tunnel.version, tunnel.platform, tunnel.lastUpdateNotice
 			}
-			view.Devices = append(view.Devices, deviceRow{key, value.Name, value.Review, ver, plat, online})
+			view.Devices = append(view.Devices, deviceRow{key, value.Name, value.Review, ver, plat, upStatus, online})
 			if online {
 				view.Online++
 			}
@@ -296,7 +296,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		http.Redirect(w, r, "/#packages", http.StatusSeeOther)
 		return
 	case "logout":
-		delete(a.tickets, sessionID)
+		a.revokeSessionLocked(sessionID)
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -325,6 +325,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			entry.Review = "rejected"
 		}
 		data.Devices[deviceID] = entry
+		location = "/#devices"
 	case "device-delete":
 		if entry, exists := data.Devices[deviceID]; exists {
 			entry.Review = "rejected"
@@ -336,6 +337,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			}
 		}
 		revoke = deviceID
+		location = "/#devices"
 	case "device-purge":
 		entry, exists := data.Devices[deviceID]
 		if !exists || entry.Review != "rejected" {
@@ -368,8 +370,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret()}
+		location = "/#routes"
 	case "route-delete":
 		delete(data.Routes, hostname)
+		location = "/#routes"
 	default:
 		err = errors.New("未知操作")
 	}

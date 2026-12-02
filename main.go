@@ -25,7 +25,7 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-const loginLifetime = 8 * time.Hour
+const loginLifetime = 72 * time.Hour
 const internal = "/.lanrelay/"
 
 var labelRE = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")

@@ -92,6 +92,7 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	revoked := false
 	for id, value := range a.tickets {
 		if value.Scope == "admin" {
 			continue
@@ -99,11 +100,17 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case revokePassword && value.GuestID == "":
 			delete(a.tickets, id)
+			revoked = true
 		case revokeGuest != "" && value.GuestID == revokeGuest:
 			delete(a.tickets, id)
+			revoked = true
 		case revokeProvider != "" && value.GuestID != "" && a.data.Guests[value.GuestID].Provider == revokeProvider:
 			delete(a.tickets, id)
+			revoked = true
 		}
+	}
+	if revoked {
+		a.persistSessionsLocked()
 	}
 	http.Redirect(w, r, "/#guest-auth", http.StatusSeeOther)
 }

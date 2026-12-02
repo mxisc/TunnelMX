@@ -81,6 +81,17 @@ func TestPasswordChanges(t *testing.T) {
 	if !a.valid(replacement, "admin", false) {
 		t.Fatal("password update did not renew the current browser session")
 	}
+	afterPwdReload, err := loadApp(a.file)
+	if err != nil || afterPwdReload.valid(session, "admin", false) || !afterPwdReload.valid(replacement, "admin", false) {
+		t.Fatal("password change session invalidation/renewal did not persist across reload", err)
+	}
+	expectCode(t, adminRequest(a, replacement, "POST", "/", url.Values{"action": {"logout"}}), 303)
+	afterLogoutReload, err := loadApp(a.file)
+	if err != nil || afterLogoutReload.valid(replacement, "admin", false) {
+		t.Fatal("logout did not persist across reload", err)
+	}
+	// Re-issue a fresh session on a for subsequent checks.
+	replacement = a.issue("admin", loginLifetime)
 	expectCode(t, adminRequest(a, "", "POST", "/", url.Values{"password": {oldAdmin}}), 401)
 	expectCode(t, adminRequest(a, "", "POST", "/", url.Values{"password": {newAdmin}}), 303)
 

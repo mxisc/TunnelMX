@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +39,7 @@ type state struct {
 	Devices              map[string]device
 	Routes               map[string]route
 	Builds               map[string]buildJob `json:",omitempty"`
+	Sessions             map[string]ticket   `json:",omitempty"`
 }
 
 type ticket struct {
@@ -51,10 +54,11 @@ type authChallenge struct {
 }
 
 type deviceTunnel struct {
-	session   *yamux.Session
-	transport *http.Transport
-	version   string
-	platform  string
+	session          *yamux.Session
+	transport        *http.Transport
+	version          string
+	platform         string
+	lastUpdateNotice string
 }
 
 func (t *deviceTunnel) close() {
@@ -107,22 +111,29 @@ func loadApp(path string) (*app, error) {
 }
 
 func newApp(path string, data state) *app {
+	tickets := make(map[string]ticket)
+	now := time.Now()
+	for hash, value := range data.Sessions {
+		if !strings.HasPrefix(value.Scope, "grant:") && now.Before(value.Expires) {
+			tickets[hash] = value
+		}
+	}
 	return &app{
 		socialFlows:    make(map[string]socialFlow),
 		oauthClient:    &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		updateClient:   newUpdateHTTPClient(),
 		build:          configuredBuildService(data.Pipeline),
-		data:          data,
-		file:          path,
-		admin:         data.Admin,
-		domain:        data.Domain,
+		data:           data,
+		file:           path,
+		admin:          data.Admin,
+		domain:         data.Domain,
 		tunnels:        make(map[string]*deviceTunnel),
-		tickets:        make(map[string]ticket),
+		tickets:        tickets,
 		authChallenges: make(map[string]authChallenge),
 		loginSlots:     make(chan struct{}, 4),
-		enrollLimiter: newRateLimiter(15, time.Minute),
-		oauthLimiter:  newRateLimiter(30, time.Minute),
-		loginLimiter:  newRateLimiter(30, time.Minute),
+		enrollLimiter:  newRateLimiter(15, time.Minute),
+		oauthLimiter:   newRateLimiter(30, time.Minute),
+		loginLimiter:   newRateLimiter(30, time.Minute),
 	}
 }
 
@@ -194,6 +205,47 @@ func (a *app) save(data state) error {
 	return nil
 }
 
+func (a *app) persistSessionsLocked() {
+	if a.file == "" {
+		return
+	}
+	now := time.Now()
+	sessions := make(map[string]ticket)
+	for hash, value := range a.tickets {
+		if !strings.HasPrefix(value.Scope, "grant:") && now.Before(value.Expires) {
+			sessions[hash] = value
+		}
+	}
+	data := a.data
+	if len(sessions) == 0 {
+		data.Sessions = nil
+	} else {
+		data.Sessions = sessions
+	}
+	if err := a.save(data); err != nil {
+		log.Printf("persist sessions: %v", err)
+	}
+}
+
+func (a *app) revokeSessionLocked(id string) {
+	if id == "" {
+		return
+	}
+	key := digest(id)
+	if _, ok := a.tickets[key]; ok {
+		delete(a.tickets, key)
+		a.persistSessionsLocked()
+	}
+}
+
+func (a *app) lookupTicket(id string) (ticket, bool) {
+	if id == "" {
+		return ticket{}, false
+	}
+	value, ok := a.tickets[digest(id)]
+	return value, ok
+}
+
 func (a *app) issue(scope string, duration time.Duration) string {
 	return a.issueGuest(scope, duration, "")
 }
@@ -211,12 +263,19 @@ func (a *app) issueGuest(scope string, duration time.Duration, guestID string) s
 		}
 	}
 	id := secret()
-	a.tickets[id] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
+	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
+	if !strings.HasPrefix(scope, "grant:") {
+		a.persistSessionsLocked()
+	}
 	return id
 }
 
 func (a *app) valid(id, scope string, consume bool) bool {
-	value, ok := a.tickets[id]
+	if id == "" {
+		return false
+	}
+	key := digest(id)
+	value, ok := a.tickets[key]
 	if !ok || value.Scope != scope || !time.Now().Before(value.Expires) {
 		return false
 	}
@@ -224,7 +283,7 @@ func (a *app) valid(id, scope string, consume bool) bool {
 		return false
 	}
 	if consume {
-		delete(a.tickets, id)
+		delete(a.tickets, key)
 	}
 	return true
 }

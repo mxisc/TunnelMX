@@ -64,7 +64,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
 		code := r.URL.Query().Get("code")
-		grant := a.tickets[code]
+		grant, _ := a.lookupTicket(code)
 		valid := a.valid(code, "grant:"+mapping.Revision, true)
 		var id string
 		if valid {

@@ -193,12 +193,27 @@ func (a *app) pushDeviceUpdate(ctx context.Context, deviceID string) error {
 	defer cancel()
 	stream, err := tunnel.session.OpenStream()
 	if err != nil {
+		a.mu.Lock()
+		if a.tunnels[deviceID] == tunnel {
+			tunnel.lastUpdateNotice = "推送失败"
+		}
+		a.mu.Unlock()
 		return err
 	}
 	defer stream.Close()
 	stop := context.AfterFunc(streamCtx, func() { _ = stream.SetDeadline(time.Now()) })
 	defer stop()
-	return exchangeTarget(stream, controlUpdateCommand)
+	err = exchangeTarget(stream, controlUpdateCommand)
+	a.mu.Lock()
+	if a.tunnels[deviceID] == tunnel {
+		if err != nil {
+			tunnel.lastUpdateNotice = "推送失败"
+		} else {
+			tunnel.lastUpdateNotice = "已推送热更新"
+		}
+	}
+	a.mu.Unlock()
+	return err
 }
 
 func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, sessionID string) {

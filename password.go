@@ -221,6 +221,7 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 		return
 	}
 	data := a.data
+	data.Sessions = nil
 	if target == "admin" {
 		data.AdminHash = hash
 	} else {

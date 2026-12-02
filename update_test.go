@@ -282,11 +282,25 @@ func TestTunnelPushUpdateAndDeviceEndpoint(t *testing.T) {
 	}
 
 	panelHTML := adminRequest(a, session, http.MethodGet, "/", nil).Body.String()
-	if !strings.Contains(panelHTML, currentPlatformKey()) {
-		t.Fatal("device platform missing from admin panel")
+	if !strings.Contains(panelHTML, currentPlatformKey()) || !strings.Contains(panelHTML, `value="update-push-device"`) {
+		t.Fatal("device platform or per-device update button missing from admin panel")
 	}
 
 	expectCode(t, adminRequest(a, session, http.MethodPost, "/", url.Values{
 		"action": {"update-push-device"}, "device": {devID},
 	}), 303)
+
+	afterPushHTML := adminRequest(a, session, http.MethodGet, "/", nil).Body.String()
+	if !strings.Contains(afterPushHTML, "已推送热更新") {
+		t.Fatal("per-device update push status missing from admin panel")
+	}
+
+	// Even when hot-update is disabled, approved devices still render an update button/link.
+	expectCode(t, adminRequest(a, session, http.MethodPost, "/", url.Values{
+		"action": {"update-save"}, "channel": {"stable"}, "check_interval_mins": {"60"},
+	}), 303)
+	disabledHTML := adminRequest(a, session, http.MethodGet, "/", nil).Body.String()
+	if !strings.Contains(disabledHTML, `href="#hot-update"`) || !strings.Contains(disabledHTML, "更新</a>") {
+		t.Fatal("expected per-device update guidance link when hot-update is disabled")
+	}
 }

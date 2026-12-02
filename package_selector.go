@@ -120,6 +120,72 @@ const packageSelectorScript = `
       window.prompt("复制内容", text);
     }
   });
+  window.addEventListener("hashchange", () => {
+    const main = document.querySelector(".main");
+    if (main) main.scrollTop = 0;
+    window.scrollTo(0, 0);
+  });
+
+  const renameDialog = document.getElementById("rename-dialog");
+  const renameIdInput = document.getElementById("rename-device-id");
+  const renameNameInput = document.getElementById("rename-device-name");
+  document.addEventListener("click", event => {
+    const renameBtn = event.target.closest("[data-rename-id]");
+    if (renameBtn && renameDialog && renameIdInput && renameNameInput) {
+      renameIdInput.value = renameBtn.dataset.renameId || "";
+      renameNameInput.value = renameBtn.dataset.renameName || "";
+      renameDialog.showModal();
+      renameNameInput.focus();
+      renameNameInput.select();
+      return;
+    }
+    const openBtn = event.target.closest("[data-open-dialog]");
+    if (openBtn) {
+      const dlg = document.getElementById(openBtn.dataset.openDialog);
+      if (dlg?.showModal) dlg.showModal();
+      return;
+    }
+    const closeBtn = event.target.closest("[data-close-dialog]");
+    if (closeBtn) {
+      const dlg = closeBtn.closest("dialog");
+      if (dlg?.close) dlg.close();
+      return;
+    }
+    if (event.target instanceof HTMLDialogElement) {
+      event.target.close();
+    }
+  });
+
+  const searchInput = document.getElementById("device-search");
+  const filterButtons = Array.from(document.querySelectorAll("[data-device-filter]"));
+  const deviceRows = Array.from(document.querySelectorAll("[data-device-row]"));
+  const emptyHint = document.getElementById("device-filter-empty");
+  if (deviceRows.length) {
+    let activeFilter = "all";
+    const applyDeviceFilter = () => {
+      const q = (searchInput?.value || "").trim().toLowerCase();
+      let visible = 0;
+      for (const row of deviceRows) {
+        const stateMatch = activeFilter === "all" || row.dataset.deviceState === activeFilter;
+        const textMatch = !q || (row.dataset.deviceSearch || "").toLowerCase().includes(q);
+        const show = stateMatch && textMatch;
+        row.hidden = !show;
+        if (show) visible++;
+      }
+      if (emptyHint) emptyHint.hidden = visible > 0;
+    };
+    searchInput?.addEventListener("input", applyDeviceFilter);
+    for (const btn of filterButtons) {
+      btn.addEventListener("click", () => {
+        activeFilter = btn.dataset.deviceFilter || "all";
+        for (const other of filterButtons) {
+          other.classList.toggle("is-active", other === btn);
+        }
+        applyDeviceFilter();
+      });
+    }
+  }
+
   updateActiveJobs();
   schedule();
 })();

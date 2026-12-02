@@ -74,15 +74,19 @@ a:hover{text-decoration:underline;text-underline-offset:3px}
 code{font-family:var(--mono);font-size:.9em}
 button{font:inherit;color:inherit;cursor:pointer}
 button,a,input,select,summary{touch-action:manipulation}
-button:disabled{cursor:default;opacity:.55}
+button:disabled{cursor:default;opacity:.48;pointer-events:none}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-svg{display:block}
+svg{display:block;width:16px;height:16px;flex:none}
 ::selection{background:rgba(99,102,241,.24)}
 
 @keyframes pulse-ring{
   0%{box-shadow:0 0 0 0 rgba(16,185,129,.45)}
   70%{box-shadow:0 0 0 6px rgba(16,185,129,0)}
   100%{box-shadow:0 0 0 0 rgba(16,185,129,0)}
+}
+@keyframes pane-in{
+  from{opacity:0;transform:translateY(4px)}
+  to{opacity:1;transform:translateY(0)}
 }
 
 /* ---------- brand ---------- */
@@ -103,9 +107,9 @@ svg{display:block}
   radial-gradient(960px 440px at 78% -10%,var(--bg-accent-1),transparent 62%),
   radial-gradient(840px 400px at 12% 0%,var(--bg-accent-2),transparent 58%),
   var(--bg)}
-.shell{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:100vh}
-.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:22px;padding:22px 14px;
-  overflow:auto;color:#94a3b8;border-right:1px solid rgba(255,255,255,.06);
+.shell{display:grid;grid-template-columns:260px minmax(0,1fr);height:100vh;overflow:hidden}
+.sidebar{position:relative;height:100vh;display:flex;flex-direction:column;gap:22px;padding:22px 14px;
+  overflow-y:auto;color:#94a3b8;border-right:1px solid rgba(255,255,255,.06);
   background:
     radial-gradient(420px 260px at 0% 0%,rgba(99,102,241,.28),transparent 70%),
     linear-gradient(180deg,#0b1120 0%,#070b14 100%)}
@@ -123,6 +127,7 @@ svg{display:block}
   border-radius:999px;background:rgba(255,255,255,.09);color:#cbd5e1;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
 .nav-pill.amber{background:rgba(245,158,11,.2);color:#fcd34d}
 .nav-dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.2)}
+body:not(:has(.pane:target)) .nav a[href="#devices"],
 body:has(#devices:target) .nav a[href="#devices"],
 body:has(#routes:target) .nav a[href="#routes"],
 body:has(#packages:target) .nav a[href="#packages"],
@@ -132,6 +137,7 @@ body:has(#guest-auth:target) .nav a[href="#guest-auth"],
 body:has(#password:target) .nav a[href="#password"]{
   background:linear-gradient(90deg,rgba(99,102,241,.28),rgba(99,102,241,.08));
   color:#fff;box-shadow:inset 0 0 0 1px rgba(129,140,248,.32)}
+body:not(:has(.pane:target)) .nav a[href="#devices"] svg,
 body:has(#devices:target) .nav a[href="#devices"] svg,
 body:has(#routes:target) .nav a[href="#routes"] svg,
 body:has(#packages:target) .nav a[href="#packages"] svg,
@@ -143,23 +149,48 @@ body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 .side-foot-k{display:block;font-size:10.5px;font-weight:650;letter-spacing:.1em;color:#64748b;text-transform:uppercase}
 .side-foot code{display:block;margin-top:4px;font-size:12px;line-height:1.45;color:#c7d2fe;overflow-wrap:anywhere}
 
-.main{min-width:0;display:flex;flex-direction:column}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px clamp(18px,3.2vw,40px) 0}
+.main{min-width:0;height:100vh;overflow-y:auto;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:14px 28px;background:rgba(244,245,248,.82);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--border)}
+@media (prefers-color-scheme:dark){
+  .topbar{background:rgba(9,13,22,.82)}
+}
 .live{display:inline-flex;align-items:center;gap:9px;height:32px;padding:0 13px 0 11px;border-radius:999px;
   background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm);
   font-size:12.5px;font-weight:600;color:var(--ink-2)}
 .live::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green-dot);animation:pulse-ring 2.4s infinite}
 .topbar-actions{display:flex;align-items:center;gap:9px}
-.content{width:min(1140px,100%);margin:0 auto;padding:8px clamp(18px,3.2vw,40px) 72px}
-
-/* ---------- page head ---------- */
-.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;padding:20px 0 22px}
-.page-head h1{font-size:clamp(24px,2.5vw,30px);line-height:1.18;font-weight:700;letter-spacing:-.03em}
-.page-sub{margin-top:4px;font-size:13.5px;color:var(--muted)}
-.page-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.content{width:100%;margin:0;padding:22px 28px 28px;flex:1;display:flex;flex-direction:column;gap:18px}
 
 /* ---------- stats ---------- */
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.stats.overview-strip{display:none}
+body:not(:has(.pane:target)) .stats.overview-strip,
+body:has(#devices:target) .stats.overview-strip{display:grid}
+
+/* ---------- paged panes ---------- */
+.pane{display:none;flex:1;flex-direction:column;gap:18px;min-height:0}
+body:not(:has(.pane:target)) #devices,
+.pane:target{display:flex;animation:pane-in .16s ease}
+.pane-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,.6fr);gap:18px;flex:1;align-items:stretch}
+.pane-grid.builder{grid-template-columns:minmax(320px,380px) minmax(0,1fr)}
+.pane-grid.even{grid-template-columns:minmax(0,1.1fr) minmax(340px,.9fr)}
+.pane-card{display:flex;flex-direction:column;margin-bottom:0;height:100%}
+.pane-card .list{flex:1;display:flex;flex-direction:column}
+.pane-card .list > .empty{flex:1;align-content:center}
+.kv-list{display:grid;gap:10px}
+.kv-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:10px;
+  background:var(--surface-2);border:1px solid var(--border);font-size:12.5px}
+.kv-item span{color:var(--muted);font-weight:500}
+.kv-item strong,.kv-item code{color:var(--ink);font-weight:600;overflow-wrap:anywhere;text-align:right}
+.guide-list{display:grid;gap:10px;margin-top:14px}
+.guide-item{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:10px;
+  background:var(--surface-2);border:1px solid var(--border);font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.guide-num{display:grid;place-items:center;width:20px;height:20px;flex:none;border-radius:999px;
+  background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;margin-top:1px}
+.guide-item b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
+.pane-side-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .stat{display:flex;align-items:center;gap:14px;padding:16px 18px;background:var(--surface);border:1px solid var(--border);
   border-radius:var(--radius);box-shadow:var(--shadow-card)}
 .stat-icon{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:12px;background:var(--accent-soft);color:var(--accent)}
@@ -174,8 +205,7 @@ body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 
 /* ---------- cards ---------- */
 .card{margin-bottom:20px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
-  box-shadow:var(--shadow-card);scroll-margin-top:20px}
-.card:target{border-color:var(--accent);box-shadow:var(--ring),var(--shadow-card)}
+  box-shadow:var(--shadow-card);scroll-margin-top:72px}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--border)}
 .card-title{display:flex;align-items:center;gap:12px;min-width:0}
 .card-title h2{font-size:15.5px;line-height:1.35;font-weight:650;letter-spacing:-.015em}
@@ -217,8 +247,18 @@ body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 .row-text b a{color:var(--ink)}
 .row-text b a:hover{color:var(--accent)}
 .row-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:2px}
-.row-side{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;flex:none}
-.row-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.row-side{display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-wrap:wrap;flex:none}
+.row-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.row-actions > form{display:inline-flex;align-items:center;gap:8px;margin:0}
+.row-side > .status + .row-actions,
+.row-side > .status + form.row-actions{padding-left:14px;border-left:1px solid var(--border)}
+.head-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.head-tools > .status + a,
+.head-tools > .status + form{margin-left:2px}
+.summary-strip{padding:0 0 16px;border-bottom:1px solid var(--border);margin-bottom:16px}
+.summary-strip:hover{background:transparent}
+.check-group{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.alert.mb{margin-bottom:16px}
 .avatar{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:10px;
   background:var(--surface-2);border:1px solid var(--border);color:var(--ink-2);font-size:13.5px;font-weight:700;text-transform:uppercase;overflow:hidden}
 .avatar svg{width:17px;height:17px}
@@ -273,10 +313,12 @@ body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 .btn.sm{height:32px;padding:0 11px;font-size:12.5px;border-radius:8px;gap:6px}
 .btn.sm svg{width:14px;height:14px}
 .btn.block{width:100%;height:44px;font-size:13.5px}
-.icon-btn{display:inline-grid;place-items:center;width:34px;height:34px;padding:0;border:1px solid transparent;
-  border-radius:9px;background:transparent;color:var(--muted);transition:background .14s ease,color .14s ease;text-decoration:none}
-.icon-btn svg{width:16px;height:16px}
+.icon-btn{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--border-strong);
+  border-radius:8px;background:var(--surface);color:var(--ink-2);box-shadow:var(--shadow-sm);
+  transition:background .14s ease,color .14s ease,border-color .14s ease;text-decoration:none}
+.icon-btn svg{width:14px;height:14px}
 .icon-btn:hover{background:var(--surface-2);color:var(--ink);text-decoration:none}
+.icon-btn.danger{border-color:var(--red-border);color:var(--red)}
 .icon-btn.danger:hover{background:var(--red-bg);color:var(--red)}
 
 /* ---------- forms ---------- */
@@ -313,18 +355,41 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .note{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.6}
 .note code{background:var(--surface-2);border:1px solid var(--border);padding:2px 6px;border-radius:6px;color:var(--ink-2);overflow-wrap:anywhere}
 
-/* ---------- rename popover ---------- */
-.rename{position:relative;display:inline-flex}
-.rename > summary{list-style:none;display:inline-grid;place-items:center;width:34px;height:34px;border-radius:9px;
-  color:var(--muted);cursor:pointer;transition:background .14s ease,color .14s ease}
-.rename > summary::-webkit-details-marker{display:none}
-.rename > summary:hover{background:var(--surface-2);color:var(--ink)}
-.rename[open] > summary{background:var(--accent-soft);color:var(--accent)}
-.edit-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:40;display:grid;gap:11px;width:310px;
-  padding:15px;background:var(--surface);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow-pop)}
-.edit-pop::before{content:"";position:absolute;top:-6px;right:13px;width:11px;height:11px;background:var(--surface);
-  border-left:1px solid var(--border);border-top:1px solid var(--border);transform:rotate(45deg)}
-.row:has(.rename[open]){z-index:30;background:var(--surface-hover)}
+/* ---------- device toolbar & table ---------- */
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:13px 20px;border-bottom:1px solid var(--border);background:var(--surface-2)}
+.search-box{position:relative;flex:1 1 260px;max-width:380px;min-width:200px}
+.search-box svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:15px;height:15px;color:var(--muted);pointer-events:none}
+.search-box input{height:34px;padding-left:34px;font-size:13px}
+.filter-pills{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.filter-pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;
+  border:1px solid var(--border-strong);background:var(--surface);color:var(--ink-2);font-size:12px;font-weight:600;
+  transition:background .14s ease,border-color .14s ease,color .14s ease}
+.filter-pill:hover{background:var(--surface-hover);color:var(--ink)}
+.filter-pill.is-active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.dev-table{flex:1;display:flex;flex-direction:column}
+.dev-head,.dev-row{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(150px,.95fr) 110px auto;
+  align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--border)}
+.dev-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
+.dev-head > :last-child{text-align:right}
+.dev-row{transition:background .14s ease}
+.dev-row:hover{background:var(--surface-hover)}
+.dev-row.is-pending{box-shadow:inset 3px 0 0 var(--amber-dot);background:rgba(245,158,11,.03)}
+.dev-row[hidden]{display:none}
+.dev-ver{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.dev-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dev-actions > form{display:inline-flex;align-items:center;gap:8px;margin:0}
+
+/* ---------- modals ---------- */
+dialog.modal{margin:auto;padding:0;border:1px solid var(--border);border-radius:18px;background:var(--surface);
+  color:var(--ink);width:min(460px,calc(100vw - 32px));box-shadow:var(--shadow-pop);overflow:hidden}
+dialog.modal.wide{width:min(540px,calc(100vw - 32px))}
+dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
+.modal-head h3{font-size:15.5px;font-weight:650;letter-spacing:-.01em}
+.modal-body{padding:20px;display:grid;gap:14px}
+.modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:14px 20px;
+  border-top:1px solid var(--border);background:var(--surface-2)}
 
 /* ---------- empty states ---------- */
 .empty{display:grid;justify-items:center;gap:6px;padding:38px 20px;text-align:center;color:var(--muted)}
@@ -409,11 +474,16 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
   border:1px solid var(--border);font-family:var(--mono);font-size:12px;color:var(--ink-2)}
 
 /* ---------- responsive ---------- */
+@media (max-width:1180px){
+  .pane-grid,.pane-grid.builder,.pane-grid.even{grid-template-columns:1fr}
+  .pane-card{height:auto}
+}
 @media (max-width:1100px){
   .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:1000px){
-  .shell{grid-template-columns:minmax(0,1fr)}
+  .shell{grid-template-columns:minmax(0,1fr);height:auto;overflow:visible}
+  .main{height:auto;overflow:visible}
   .sidebar{position:static;height:auto;flex-direction:row;align-items:center;gap:14px;padding:12px 16px;overflow:visible;min-width:0;border-right:0;border-bottom:1px solid rgba(255,255,255,.08)}
   .sidebar .brand-text small,.side-foot,.nav-label,.nav-pill,.nav-dot{display:none}
   .logo{width:34px;height:34px;border-radius:10px}
@@ -428,10 +498,13 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
   .mobile-brand{display:flex}
   .topbar{padding-top:14px}
   .provider-grid{grid-template-columns:1fr}
+  .dev-head{display:none}
+  .dev-row{grid-template-columns:1fr;gap:10px;padding:14px 15px}
+  .dev-actions{justify-content:flex-start}
 }
 @media (max-width:640px){
-  .content{padding-bottom:48px}
-  .page-head{padding:16px 0 18px}
+  .topbar{padding:12px 15px}
+  .content{padding:16px 15px 36px}
   .stats{grid-template-columns:1fr 1fr;gap:10px}
   .stat{padding:13px;gap:10px}
   .stat-icon{width:36px;height:36px;border-radius:10px}
@@ -440,6 +513,8 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
   .provider-grid{padding:14px 15px}
   .row{padding:12px 15px;flex-wrap:wrap}
   .row-side{width:100%;justify-content:space-between}
+  .row-side > .status + .row-actions,
+  .row-side > .status + form.row-actions{padding-left:0;border-left:0}
   .form-cols{grid-template-columns:1fr}
   .compound input{width:96px}
   .edit-pop{width:min(310px,calc(100vw - 30px));right:0}
@@ -485,6 +560,8 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 {{define "i-arrow-right"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h16"/><path d="m14 6 6 6-6 6"/></svg>{{end}}
 {{define "i-lock"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.4"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>{{end}}
 {{define "i-sparkles"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>{{end}}
+{{define "i-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
+{{define "i-info"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>{{end}}
 
 {{define "brand"}}<span class="logo">{{template "glyph"}}</span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
 
@@ -637,282 +714,404 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
   </aside>
   <div class="main">
     <div class="topbar">
-      <span class="live">网关运行中</span>
+      <span class="live">网关运行中 · {{.CurrentVersion}}</span>
       <div class="topbar-actions">
+        <a class="btn secondary sm" href="#routes">{{template "i-plus"}}添加映射</a>
+        <a class="btn primary sm" href="#packages">{{template "i-download"}}生成安装包</a>
         <form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost sm" name="action" value="logout">{{template "i-logout"}}退出登录</button></form>
       </div>
     </div>
     <main class="content">
-      <div class="page-head">
-        <div>
-          <h1>管理后台</h1>
-          <p class="page-sub">管理出站隧道设备、HTTPS 子域名映射、客户端构建与访客授权。</p>
-        </div>
-        <div class="page-actions">
-          <a class="btn secondary" href="#routes">{{template "i-plus"}}添加映射</a>
-          <a class="btn primary" href="#packages">{{template "i-download"}}生成安装包</a>
-        </div>
-      </div>
-
-      <div class="stats">
+      <div class="stats overview-strip">
         <div class="stat"><span class="stat-icon green">{{template "i-devices"}}</span><div class="stat-body"><span>在线设备</span><strong>{{.Online}}</strong><small>已批准 {{.Approved}} 台</small></div></div>
         <div class="stat"><span class="stat-icon amber">{{template "i-clock"}}</span><div class="stat-body"><span>待审核</span><strong>{{.Pending}}</strong><small>待审访客 {{.PendingGuests}} 个</small></div></div>
         <div class="stat"><span class="stat-icon">{{template "i-globe"}}</span><div class="stat-body"><span>域名映射</span><strong>{{len .Routes}}</strong><small>*.{{.Domain}}</small></div></div>
         <div class="stat"><span class="stat-icon slate">{{template "i-shield"}}</span><div class="stat-body"><span>访客认证方式</span><strong>{{.EnabledMethods}}</strong><small>{{if .GuestPassword}}密码登录已启用{{else}}仅第三方登录{{end}}</small></div></div>
       </div>
 
-      <section class="card" id="devices">
-        <div class="card-head">
-          <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2><p class="card-title-sub">Agent 启动登记后需在此批准才可建立隧道</p></div></div>
-          <div class="row-actions">
-            {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
-            <a class="btn secondary sm" href="/#devices">{{template "i-refresh"}}刷新状态</a>
+      <section class="pane" id="devices">
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2><p class="card-title-sub">共 {{.Approved}} 台已批准 · {{.Online}} 台在线 · {{.Pending}} 台待审核</p></div></div>
+            <div class="head-tools">
+              {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
+              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
+              <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
+              <a class="btn secondary sm" href="/#devices">{{template "i-refresh"}}刷新状态</a>
+            </div>
           </div>
-        </div>
-        <div class="list">
-        {{range .Devices}}{{if ne .Review "rejected"}}<div class="row {{if eq .Review "pending"}}is-pending{{end}}">
-          <div class="row-main">
-            <span class="avatar {{if .Online}}green{{else if eq .Review "pending"}}amber{{end}}">{{initial .Name}}</span>
-            <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><code>{{.ID}}</code>{{if .Version}}<span class="tag">{{.Version}}{{if .Platform}} · {{.Platform}}{{end}}</span>{{end}}</div></div>
+          {{if or (gt .Pending 0) (gt .Approved 0)}}
+          <div class="toolbar">
+            <label class="search-box">{{template "i-search"}}<input id="device-search" type="search" placeholder="搜索设备名称、ID、版本或平台..."></label>
+            <div class="filter-pills" role="group" aria-label="按设备状态筛选">
+              <button type="button" class="filter-pill is-active" data-device-filter="all">全部</button>
+              <button type="button" class="filter-pill" data-device-filter="online">在线 ({{.Online}})</button>
+              <button type="button" class="filter-pill" data-device-filter="offline">离线</button>
+              {{if .Pending}}<button type="button" class="filter-pill" data-device-filter="pending">待审核 ({{.Pending}})</button>{{end}}
+            </div>
           </div>
-          <div class="row-side">
-            {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
-            <div class="row-actions">
-              <form method="post" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
-              {{if eq .Review "pending"}}<button class="btn primary sm" name="action" value="device-approve">{{template "i-check"}}批准</button><button class="btn danger sm" name="action" value="device-reject">{{template "i-x"}}拒绝</button>
-              {{else}}{{if and $.UpdateEnabled .Online}}<button class="btn secondary sm" name="action" value="update-push-device">{{template "i-sparkles"}}热更新</button>{{end}}<button class="btn danger sm" name="action" value="device-delete">{{template "i-trash"}}吊销</button>{{end}}</form>
-              <details class="rename"><summary aria-label="重命名 {{.Name}}" title="重命名">{{template "i-pencil"}}</summary>
-                <form class="edit-pop" method="post">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
-                  <label class="field"><span class="label">设备名称</span><input name="name" value="{{.Name}}" maxlength="100" required></label>
-                  <div class="form-actions"><button class="btn primary sm" name="action" value="device-rename">保存名称</button></div>
+          <div class="dev-table">
+            <div class="dev-head"><span>设备</span><span>版本与平台</span><span>状态</span><span>操作</span></div>
+            {{range .Devices}}{{if ne .Review "rejected"}}<div class="dev-row {{if eq .Review "pending"}}is-pending{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}}">
+              <div class="row-main">
+                <span class="avatar {{if .Online}}green{{else if eq .Review "pending"}}amber{{end}}">{{initial .Name}}</span>
+                <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><code>{{.ID}}</code>{{if .UpdateStatus}}<span class="tag">{{.UpdateStatus}}</span>{{end}}</div></div>
+              </div>
+              <div class="dev-ver">
+                {{if .Version}}<span class="tag">{{.Version}}</span>{{end}}
+                {{if .Platform}}<span class="tag">{{.Platform}}</span>{{end}}
+                {{if and (not .Version) (not .Platform)}}<small class="mono">—</small>{{end}}
+              </div>
+              <div>
+                {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
+              </div>
+              <div class="dev-actions">
+                <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
+                {{if eq .Review "pending"}}<button class="btn primary sm" name="action" value="device-approve">{{template "i-check"}}批准</button><button class="btn danger sm" name="action" value="device-reject">{{template "i-x"}}拒绝</button>
+                {{else}}{{if .Online}}{{if $.UpdateEnabled}}<button class="btn {{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}primary{{else}}secondary{{end}} sm" name="action" value="update-push-device">{{template "i-sparkles"}}{{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}更新到 {{$.UpdateLatestVersion}}{{else}}更新{{end}}</button>{{else}}<a class="btn secondary sm" href="#hot-update" title="请先在「全平台热更新」配置清单并启用">{{template "i-sparkles"}}更新</a>{{end}}{{else}}<button type="button" class="btn secondary sm" disabled title="设备离线，上线后可推送更新">{{template "i-sparkles"}}更新</button>{{end}}<button class="btn danger sm" name="action" value="device-delete">{{template "i-trash"}}吊销</button>{{end}}</form>
+                <button type="button" class="icon-btn" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" aria-label="重命名 {{.Name}}" title="重命名">{{template "i-pencil"}}</button>
+              </div>
+            </div>{{end}}{{end}}
+            <div class="empty" id="device-filter-empty" hidden><span class="empty-icon">{{template "i-search"}}</span><b>没有匹配的设备</b><span>请调整搜索关键词或状态筛选条件。</span></div>
+          </div>
+          {{else}}
+          <div class="list"><div class="empty"><span class="empty-icon">{{template "i-devices"}}</span><b>暂无活跃设备</b><span>在软路由、NAS 或电脑安装客户端后，设备会自动出现在此处。</span></div></div>
+          {{end}}
+          {{if .Rejected}}
+          <details class="archive-drawer">
+            <summary><span>已拒绝或已吊销设备 ({{.Rejected}})</span>{{template "i-chevron"}}</summary>
+            <div class="list">
+            {{range .Devices}}{{if eq .Review "rejected"}}<div class="row">
+              <div class="row-main">
+                <span class="avatar">{{initial .Name}}</span>
+                <div class="row-text"><b>{{.Name}}</b><code>{{.ID}}</code></div>
+              </div>
+              <div class="row-side">
+                <span class="status danger">已拒绝或吊销</span>
+                <form method="post" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
+                  <button class="btn ghost sm" name="action" value="device-purge">{{template "i-trash"}}彻底移除</button>
                 </form>
-              </details>
+              </div>
+            </div>{{end}}{{end}}
             </div>
-          </div>
-        </div>{{end}}{{end}}
-        {{if and (eq .Pending 0) (eq .Approved 0)}}<div class="empty"><span class="empty-icon">{{template "i-devices"}}</span><b>暂无活跃设备</b><span>在软路由、NAS 或电脑安装客户端后，设备会自动出现在此处。</span></div>{{end}}
+          </details>
+          {{end}}
         </div>
-        {{if .Rejected}}
-        <details class="archive-drawer">
-          <summary><span>已拒绝或已吊销设备 ({{.Rejected}})</span>{{template "i-chevron"}}</summary>
-          <div class="list">
-          {{range .Devices}}{{if eq .Review "rejected"}}<div class="row">
-            <div class="row-main">
-              <span class="avatar">{{initial .Name}}</span>
-              <div class="row-text"><b>{{.Name}}</b><code>{{.ID}}</code></div>
+      </section>
+
+      <section class="pane" id="routes">
+        <div class="pane-grid builder">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile green">{{template "i-plus"}}</span><div class="card-title-text"><h2>添加域名映射</h2><p class="card-title-sub">绑定固定 HTTPS 子域名到内网服务</p></div></div>
             </div>
-            <div class="row-side">
-              <span class="status danger">已拒绝或吊销</span>
-              <form method="post" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
-                <button class="btn ghost sm" name="action" value="device-purge">{{template "i-trash"}}彻底移除</button>
+            <div class="card-body">
+            {{if .Approved}}
+              <form method="post" class="form stack">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
+                <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
+                <label class="field"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
+                <button class="btn primary block" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
               </form>
-            </div>
-          </div>{{end}}{{end}}
-          </div>
-        </details>
-        {{end}}
-      </section>
-
-      <section class="card" id="routes">
-        <div class="card-head">
-          <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>域名映射</h2><p class="card-title-sub">将公网 HTTPS 子域名安全转发至内网私有或回环 IP 服务</p></div></div>
-        </div>
-        <div class="card-body">
-        {{if .Approved}}
-          <form method="post" class="form">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
-            <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
-            <label class="field grow"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
-            <button class="btn primary" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
-          </form>
-        {{else}}
-          <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在上方「内网设备」批准至少一台设备，再创建子域名映射。</span></div></div>
-        {{end}}
-        </div>
-        <div class="list">
-        {{range .Routes}}<div class="row">
-          <div class="row-main">
-            <span class="avatar accent">{{template "i-globe"}}</span>
-            <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
-              <div class="row-meta"><span class="tag">{{.Device}}</span><span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
-            </div>
-          </div>
-          <div class="row-side"><div class="row-actions">
-            <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
-            <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
-          </div></div>
-        </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b><span>创建后即可通过固定 HTTPS 子域名访问内网 HTTP(S) 与 WebSocket 服务。</span></div>{{end}}
-        </div>
-      </section>
-
-      <section class="card" id="packages">
-        <div class="card-head">
-          <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>客户端安装包</h2><p class="card-title-sub">自动预置当前 Server 地址的 OpenWrt 与桌面端安装包</p></div></div>
-          <form id="package-refresh-form" method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
-        </div>
-        <div class="card-body">
-        {{if .BuildReady}}<form class="form" id="package-build-form" method="post" action="/.lanrelay/build">
-          <input type="hidden" name="csrf" value="{{.CSRF}}">
-          <label class="field grow"><span class="label">系统 / 固件系列</span><span class="select"><select name="version">
-            <option value="24.10">OpenWrt 24.10 (.ipk)</option><option value="25.12">OpenWrt 25.12 (.apk)</option>
-            <option value="windows">Windows (.zip)</option><option value="darwin">macOS (.zip)</option><option value="linux">Linux (.zip)</option>
-          </select>{{template "i-chevron"}}</span></label>
-          <label class="field grow"><span class="label">架构 / 设备目标</span><span class="select"><select name="target" required>
-            {{range packageTargets "openwrt"}}<option value="{{.ID}}" data-package-kind="openwrt">{{.Label}}</option>{{end}}
-            {{range packageTargets "desktop"}}<option value="{{.ID}}" data-package-kind="desktop">{{.Label}}</option>{{end}}
-          </select>{{template "i-chevron"}}</span></label>
-          <button class="btn primary">{{template "i-plus"}}生成安装包</button>
-        </form>
-        {{else}}<div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>GitHub Actions 尚未配置</strong><span>请先在下方 <a href="#pipeline">流水线设置</a> 填写仓库与访问令牌，保存后即可一键生成安装包。</span></div></div>{{end}}
-        </div>
-        <div class="list" id="package-jobs">
-          {{template "package-jobs" .}}
-        </div>
-        <script src="/.lanrelay/package-selector.js" defer></script>
-      </section>
-
-      <section class="card" id="pipeline">
-        <div class="card-head">
-          <div class="card-title"><span class="tile slate">{{template "i-flow"}}</span><div class="card-title-text"><h2>流水线设置</h2><p class="card-title-sub">使用自有 GitHub 仓库的 Actions 工作流构建客户端</p></div></div>
-          {{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}
-        </div>
-        <div class="card-body">
-          <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <div class="form-cols">
-              <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
-              <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
-              <label class="field"><span class="label">GitHub 访问令牌</span><input type="password" name="token" maxlength="512" autocomplete="new-password" {{if .BuildReady}}placeholder="留空保留现有令牌"{{else}}placeholder="需要仓库 Actions 写权限" required{{end}}></label>
-              <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
-            </div>
-            <div class="form-actions"><button class="btn primary" name="action" value="pipeline-save">保存流水线设置</button></div>
-          </form>
-        </div>
-      </section>
-
-      <section class="card" id="hot-update">
-        <div class="card-head">
-          <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>全平台热更新</h2><p class="card-title-sub">Ed25519 签名校验 + 平台原子替换，支持隧道实时推送与自动检查</p></div></div>
-          <div class="row-actions">
-            {{if eq .UpdateNotice "saved"}}<span class="status online" role="status">配置已保存</span>{{else if eq .UpdateNotice "checked"}}<span class="status info" role="status">清单已校验</span>{{else if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{else if eq .UpdateNotice "server"}}<span class="status info" role="status">Server 正在重启</span>{{end}}
-            {{if .UpdateEnabled}}<span class="status online">已启用</span>{{else}}<span class="status">未启用</span>{{end}}
-            {{if .UpdateManifestURL}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>{{end}}
-          </div>
-        </div>
-        <div class="card-body">
-          <div class="row" style="padding:0 0 16px;border-bottom:1px solid var(--border);margin-bottom:16px">
-            <div class="row-main">
-              <div class="row-text">
-                <b>当前 Server：<code>{{.CurrentVersion}}</code>（{{.CurrentPlatform}}）</b>
-                <div class="row-meta">
-                  {{if .UpdateLatestVersion}}<span class="tag">最新清单 {{.UpdateLatestVersion}}</span>{{end}}
-                  {{if .UpdateCheckedAt}}<small>校验时间 {{.UpdateCheckedAt}}</small>{{end}}
-                  {{range .UpdatePlatforms}}<span class="tag">{{.}}</span>{{end}}
-                </div>
-                {{if .UpdateLatestNotes}}<small>{{.UpdateLatestNotes}}</small>{{end}}
+            {{else}}
+              <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在 <a href="#devices">内网设备</a> 批准至少一台设备，再创建子域名映射。</span></div></div>
+            {{end}}
+              <div class="guide-list">
+                <div class="guide-item"><span class="guide-num">!</span><div><b>目标地址限制</b>仅允许私有 IP 或回环地址的 <code>http://</code> / <code>https://</code> 源站；保存同名子域名会覆盖旧映射并使旧访客会话失效。</div></div>
               </div>
             </div>
-            <div class="row-side">
-              <div class="row-actions">
+          </div>
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>已配置映射</h2><p class="card-title-sub">共 {{len .Routes}} 条固定 HTTPS 子域名转发规则</p></div></div>
+            </div>
+            <div class="list">
+            {{range .Routes}}<div class="row">
+              <div class="row-main">
+                <span class="avatar accent">{{template "i-globe"}}</span>
+                <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
+                  <div class="row-meta"><span class="tag">{{.Device}}</span><span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
+                </div>
+              </div>
+              <div class="row-side"><div class="row-actions">
+                <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
+                <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
+              </div></div>
+            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b><span>在左侧填写子域名和内网地址即可创建转发规则。</span></div>{{end}}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" id="packages">
+        <div class="pane-grid builder">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>生成安装包</h2><p class="card-title-sub">预置当前 Server 地址</p></div></div>
+            </div>
+            <div class="card-body">
+            {{if .BuildReady}}<form class="form stack" id="package-build-form" method="post" action="/.lanrelay/build">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <label class="field"><span class="label">系统 / 固件系列</span><span class="select"><select name="version">
+                <option value="24.10">OpenWrt 24.10 (.ipk)</option><option value="25.12">OpenWrt 25.12 (.apk)</option>
+                <option value="windows">Windows (.zip)</option><option value="darwin">macOS (.zip)</option><option value="linux">Linux (.zip)</option>
+              </select>{{template "i-chevron"}}</span></label>
+              <label class="field"><span class="label">架构 / 设备目标</span><span class="select"><select name="target" required>
+                {{range packageTargets "openwrt"}}<option value="{{.ID}}" data-package-kind="openwrt">{{.Label}}</option>{{end}}
+                {{range packageTargets "desktop"}}<option value="{{.ID}}" data-package-kind="desktop">{{.Label}}</option>{{end}}
+              </select>{{template "i-chevron"}}</span></label>
+              <button class="btn primary block">{{template "i-plus"}}生成安装包</button>
+            </form>
+            {{else}}<div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>GitHub Actions 尚未配置</strong><span>请先在 <a href="#pipeline">流水线设置</a> 填写仓库与访问令牌，保存后即可一键生成安装包。</span></div></div>{{end}}
+              <div class="guide-list">
+                <div class="guide-item"><span class="guide-num">1</span><div><b>OpenWrt</b>24.10 生成 <code>.ipk</code>，25.12 生成 <code>.apk</code>，安装后由 <code>procd</code> 自动守护运行。</div></div>
+                <div class="guide-item"><span class="guide-num">2</span><div><b>桌面端与 Linux</b>生成 <code>.zip</code> 压缩包，解压后运行 <code>start.cmd</code> 或 <code>./start.sh</code> 即可登记。</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile amber">{{template "i-download"}}</span><div class="card-title-text"><h2>构建任务</h2><p class="card-title-sub">产物在 GitHub Actions 保留 7 天</p></div></div>
+              <form id="package-refresh-form" method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
+            </div>
+            <div class="list" id="package-jobs">
+              {{template "package-jobs" .}}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" id="pipeline">
+        <div class="pane-grid">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-flow"}}</span><div class="card-title-text"><h2>流水线设置</h2><p class="card-title-sub">使用自有 GitHub 仓库的 Actions 工作流构建客户端</p></div></div>
+              {{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}
+            </div>
+            <div class="card-body">
+              <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="form-cols">
+                  <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
+                  <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
+                  <label class="field"><span class="label">GitHub 访问令牌</span><input type="password" name="token" maxlength="512" autocomplete="new-password" {{if .BuildReady}}placeholder="留空保留现有令牌"{{else}}placeholder="需要仓库 Actions 写权限" required{{end}}></label>
+                  <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
+                </div>
+                <div class="form-actions"><button class="btn primary" name="action" value="pipeline-save">保存流水线设置</button></div>
+              </form>
+            </div>
+          </div>
+          <aside class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-box"}}</span><div class="card-title-text"><h2>配置说明</h2><p class="card-title-sub">GitHub Actions 接入要求</p></div></div>
+            </div>
+            <div class="card-body">
+              <div class="guide-list" style="margin-top:0">
+                <div class="guide-item"><span class="guide-num">1</span><div><b>工作流文件</b>仓库默认分支需包含 <code>.github/workflows/package-openwrt.yml</code>，且已启用 GitHub Actions。</div></div>
+                <div class="guide-item"><span class="guide-num">2</span><div><b>令牌权限</b>建议使用仅授权目标仓库的细粒度 PAT，只需勾选 <code>Actions: Read &amp; Write</code>。更换仓库时需重填令牌。</div></div>
+                <div class="guide-item"><span class="guide-num">3</span><div><b>下载加速</b>加速模板需包含 <code>{url}</code> 占位符（例如 <code>https://proxy.example/?url={url}</code>），将同时作用于「下载」与「复制链接」。</div></div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="pane" id="hot-update">
+        <div class="pane-grid">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>全平台热更新</h2><p class="card-title-sub">Ed25519 签名校验 + 平台原子替换，支持隧道实时推送与自动检查</p></div></div>
+              <div class="head-tools">
+                {{if eq .UpdateNotice "saved"}}<span class="status online" role="status">配置已保存</span>{{else if eq .UpdateNotice "checked"}}<span class="status info" role="status">清单已校验</span>{{else if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{else if eq .UpdateNotice "server"}}<span class="status info" role="status">Server 正在重启</span>{{end}}
+                {{if .UpdateEnabled}}<span class="status online">已启用</span>{{else}}<span class="status">未启用</span>{{end}}
+              </div>
+            </div>
+            <div class="card-body">
+              {{if .UpdateLastError}}<div class="alert mb" role="alert">{{template "i-alert"}}<span>清单校验失败：{{.UpdateLastError}}</span></div>{{end}}
+              <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="check-group">
+                  <label class="check"><input type="checkbox" name="enabled" {{if .UpdateEnabled}}checked{{end}}>启用全平台热更新</label>
+                  <label class="check"><input type="checkbox" name="auto_check" {{if .UpdateAutoCheck}}checked{{end}}>Agent 定时自动检查更新</label>
+                  <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
+                </div>
+                <div class="form-cols">
+                  <label class="field"><span class="label">更新清单地址（Signed Manifest URL）</span><input type="url" name="manifest_url" value="{{.UpdateManifestURL}}" placeholder="https://example.com/signed-manifest.json" maxlength="2048"></label>
+                  <label class="field"><span class="label">Ed25519 验证公钥（Base64）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="32 字节 Base64 公钥（若二进制已内置则优先使用内置公钥）" maxlength="128"></label>
+                  <label class="field"><span class="label">发布通道</span><span class="select"><select name="channel">
+                    <option value="stable" {{if eq .UpdateChannel "stable"}}selected{{end}}>stable（稳定版）</option>
+                    <option value="beta" {{if eq .UpdateChannel "beta"}}selected{{end}}>beta（测试版）</option>
+                    <option value="canary" {{if eq .UpdateChannel "canary"}}selected{{end}}>canary（每日构建）</option>
+                  </select>{{template "i-chevron"}}</span></label>
+                  <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
+                  <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
+                </div>
+                <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
+              </form>
+            </div>
+          </div>
+          <aside class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">签名清单校验与实时推送</p></div></div>
+              {{if .UpdateManifestURL}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>{{end}}
+            </div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-item"><span>当前 Server</span><code>{{.CurrentVersion}} · {{.CurrentPlatform}}</code></div>
+                <div class="kv-item"><span>最新已验清单</span><strong>{{if .UpdateLatestVersion}}{{.UpdateLatestVersion}}{{else}}尚未检查{{end}}</strong></div>
+                {{if .UpdateCheckedAt}}<div class="kv-item"><span>校验时间</span><code>{{.UpdateCheckedAt}}</code></div>{{end}}
+              </div>
+              {{if .UpdatePlatforms}}<div class="row-meta" style="margin-top:12px">{{range .UpdatePlatforms}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
+              {{if .UpdateLatestNotes}}<p class="note">{{.UpdateLatestNotes}}</p>{{end}}
+              <div class="pane-side-actions">
                 {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
                 {{if .UpdateServerReady}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
               </div>
+              <p class="note">生成密钥与签名清单：<code>lanrelay keygen</code> 生成密钥对，使用 <code>LANRELAY_UPDATE_SIGNING_KEY=... lanrelay sign-manifest -manifest manifest.json -out signed-manifest.json</code> 签名后托管到 HTTPS 地址。</p>
             </div>
-          </div>
-          {{if .UpdateLastError}}<div class="alert" style="margin-bottom:16px" role="alert">{{template "i-alert"}}<span>清单校验失败：{{.UpdateLastError}}</span></div>{{end}}
-          <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
-            <div class="row-actions" style="justify-content:flex-start;gap:18px">
-              <label class="check"><input type="checkbox" name="enabled" {{if .UpdateEnabled}}checked{{end}}>启用全平台热更新</label>
-              <label class="check"><input type="checkbox" name="auto_check" {{if .UpdateAutoCheck}}checked{{end}}>Agent 定时自动检查更新</label>
-              <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
-            </div>
-            <div class="form-cols">
-              <label class="field"><span class="label">更新清单地址（Signed Manifest URL）</span><input type="url" name="manifest_url" value="{{.UpdateManifestURL}}" placeholder="https://example.com/signed-manifest.json" maxlength="2048"></label>
-              <label class="field"><span class="label">Ed25519 验证公钥（Base64）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="32 字节 Base64 公钥（若二进制已内置则优先使用内置公钥）" maxlength="128"></label>
-              <label class="field"><span class="label">发布通道</span><span class="select"><select name="channel">
-                <option value="stable" {{if eq .UpdateChannel "stable"}}selected{{end}}>stable（稳定版）</option>
-                <option value="beta" {{if eq .UpdateChannel "beta"}}selected{{end}}>beta（测试版）</option>
-                <option value="canary" {{if eq .UpdateChannel "canary"}}selected{{end}}>canary（每日构建）</option>
-              </select>{{template "i-chevron"}}</span></label>
-              <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
-              <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://proxy.example/?url={url}" maxlength="2048"></label>
-            </div>
-            <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
-            <p class="note">生成密钥与签名清单：<code>lanrelay keygen</code> 生成 Ed25519 密钥对，使用 <code>LANRELAY_UPDATE_SIGNING_KEY=... lanrelay sign-manifest -manifest manifest.json -out signed-manifest.json</code> 签名后托管到 HTTPS 地址。</p>
-          </form>
+          </aside>
         </div>
       </section>
 
-      <section class="card" id="guest-auth">
-        <div class="card-head">
-          <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>访客认证</h2><p class="card-title-sub">配置访客登录方式，并审核第三方账号访问权限</p></div></div>
-        </div>
-        <div class="card-body">
-          <form method="post" action="/" class="form split">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <label class="check"><input type="checkbox" name="enabled" {{if .GuestPassword}}checked{{end}}>允许访客使用共享密码登录</label>
-            <button class="btn secondary sm" name="action" value="guest-password">保存密码登录设置</button>
-          </form>
-        </div>
-        <div class="provider-grid">
-        {{range .GuestMethods}}<div class="provider-card"><details class="provider">
-          <summary>
-            <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
-            <div class="row-text"><b>{{.Name}}</b><small>{{if .ClientID}}已填写应用 ID{{else}}未填写凭据{{end}}</small></div>
-            <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
-            <span class="provider-chevron">{{template "i-chevron"}}</span>
-          </summary>
-          <form method="post" action="/" class="provider-form" autocomplete="off">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="provider" value="{{.ID}}">
-            <label class="field grow"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
-            <label class="field grow"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
-            <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
-            <button class="btn primary" name="action" value="guest-provider">保存设置</button>
-            <div class="callback-row"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
-          </form>
-        </details></div>{{end}}
-        </div>
-        <div class="subhead"><h3>访客账号</h3><p>{{len .Guests}} 个第三方账号</p></div>
-        <div class="list">
-        {{range .Guests}}<div class="row {{if eq .Status "pending"}}is-pending{{end}}">
-          <div class="row-main">
-            <span class="avatar {{if eq .Status "approved"}}green{{else if eq .Status "pending"}}amber{{end}}">{{initial .Name}}</span>
-            <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><span class="tag">{{.Provider}}</span><code class="mono">{{printf "%.12s" .ID}}</code></div></div>
+      <section class="pane" id="guest-auth">
+        <div class="pane-grid even">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>登录方式</h2><p class="card-title-sub">访客密码与第三方 OAuth 平台</p></div></div>
+            </div>
+            <div class="card-body">
+              <form method="post" action="/" class="form split">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <label class="check"><input type="checkbox" name="enabled" {{if .GuestPassword}}checked{{end}}>允许访客使用共享密码登录</label>
+                <button class="btn secondary sm" name="action" value="guest-password">保存密码登录设置</button>
+              </form>
+            </div>
+            <div class="provider-grid">
+            {{range .GuestMethods}}<div class="provider-card"><details class="provider">
+              <summary>
+                <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
+                <div class="row-text"><b>{{.Name}}</b><small>{{if .ClientID}}已填写应用 ID{{else}}未填写凭据{{end}}</small></div>
+                <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
+                <span class="provider-chevron">{{template "i-chevron"}}</span>
+              </summary>
+              <form method="post" action="/" class="provider-form" autocomplete="off">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="provider" value="{{.ID}}">
+                <label class="field grow"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
+                <label class="field grow"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
+                <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
+                <button class="btn primary" name="action" value="guest-provider">保存设置</button>
+                <div class="callback-row"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
+              </form>
+            </details></div>{{end}}
+            </div>
           </div>
-          <div class="row-side">
-            <span class="status {{if eq .Status "pending"}}pending{{else if eq .Status "approved"}}online{{else}}danger{{end}}">{{if eq .Status "approved"}}已批准{{else if eq .Status "denied"}}已拒绝{{else}}待审核{{end}}</span>
-            <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="guest" value="{{.ID}}">
-              {{if ne .Status "approved"}}<button class="btn primary sm" name="action" value="guest-approve">{{template "i-check"}}批准</button>{{end}}
-              {{if ne .Status "denied"}}<button class="btn danger sm" name="action" value="guest-deny">{{template "i-x"}}{{if eq .Status "approved"}}撤销{{else}}拒绝{{end}}</button>{{end}}
-              {{if eq .Status "denied"}}<button class="btn ghost sm" name="action" value="guest-delete">{{template "i-trash"}}移除</button>{{end}}
-            </form>
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-check"}}</span><div class="card-title-text"><h2>访客账号审批</h2><p class="card-title-sub">{{len .Guests}} 个第三方账号 · 待审核 {{.PendingGuests}} 个</p></div></div>
+            </div>
+            <div class="list">
+            {{range .Guests}}<div class="row {{if eq .Status "pending"}}is-pending{{end}}">
+              <div class="row-main">
+                <span class="avatar {{if eq .Status "approved"}}green{{else if eq .Status "pending"}}amber{{end}}">{{initial .Name}}</span>
+                <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><span class="tag">{{.Provider}}</span><code class="mono">{{printf "%.12s" .ID}}</code></div></div>
+              </div>
+              <div class="row-side">
+                <span class="status {{if eq .Status "pending"}}pending{{else if eq .Status "approved"}}online{{else}}danger{{end}}">{{if eq .Status "approved"}}已批准{{else if eq .Status "denied"}}已拒绝{{else}}待审核{{end}}</span>
+                <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="guest" value="{{.ID}}">
+                  {{if ne .Status "approved"}}<button class="btn primary sm" name="action" value="guest-approve">{{template "i-check"}}批准</button>{{end}}
+                  {{if ne .Status "denied"}}<button class="btn danger sm" name="action" value="guest-deny">{{template "i-x"}}{{if eq .Status "approved"}}撤销{{else}}拒绝{{end}}</button>{{end}}
+                  {{if eq .Status "denied"}}<button class="btn ghost sm" name="action" value="guest-delete">{{template "i-trash"}}移除</button>{{end}}
+                </form>
+              </div>
+            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b><span>访客首次使用第三方登录授权后，会在此生成待审核记录。</span></div>{{end}}
+            </div>
           </div>
-        </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b><span>访客首次使用第三方登录授权后，会在此生成待审核记录。</span></div>{{end}}
         </div>
       </section>
 
-      <section class="card" id="password">
-        <div class="card-head">
-          <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改密码</h2><p class="card-title-sub">保存后将使所有旧会话失效，并刷新当前管理员会话</p></div></div>
-          {{if .PasswordUpdated}}<span class="status online" role="status">密码已更新</span>{{end}}
-        </div>
-        <div class="card-body">
-          <form method="post" action="/" class="form stack">
-            <input type="hidden" name="csrf" value="{{.CSRF}}">
-            <div class="form-cols">
-              <label class="field"><span class="label">密码类型</span><span class="select"><select name="password_type"><option value="admin">管理员密码</option><option value="viewer">访客密码</option></select>{{template "i-chevron"}}</span></label>
-              <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
-              <label class="field"><span class="label">新密码</span><input type="password" data-password-name="new_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="12–72 字节" required></label>
-              <label class="field"><span class="label">确认新密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="再次输入新密码" required></label>
+      <section class="pane" id="password">
+        <div class="pane-grid">
+          <div class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改密码</h2><p class="card-title-sub">保存后将使所有旧会话失效，并刷新当前管理员会话</p></div></div>
+              {{if .PasswordUpdated}}<span class="status online" role="status">密码已更新</span>{{end}}
             </div>
-            <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存密码</button></div>
-          </form>
+            <div class="card-body">
+              <form method="post" action="/" class="form stack">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <div class="form-cols">
+                  <label class="field"><span class="label">密码类型</span><span class="select"><select name="password_type"><option value="admin">管理员密码</option><option value="viewer">访客密码</option></select>{{template "i-chevron"}}</span></label>
+                  <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
+                  <label class="field"><span class="label">新密码</span><input type="password" data-password-name="new_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="12–72 字节" required></label>
+                  <label class="field"><span class="label">确认新密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="12" maxlength="72" autocomplete="new-password" placeholder="再次输入新密码" required></label>
+                </div>
+                <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存密码</button></div>
+              </form>
+            </div>
+          </div>
+          <aside class="card pane-card">
+            <div class="card-head">
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>认证与会话安全</h2><p class="card-title-sub">密码策略与会话生命周期</p></div></div>
+            </div>
+            <div class="card-body">
+              <div class="kv-list">
+                <div class="kv-item"><span>登录校验协议</span><strong>PBKDF2 + 一次性 HMAC</strong></div>
+                <div class="kv-item"><span>密码存储算法</span><strong>PBKDF2-HMAC-SHA256 (600k)</strong></div>
+                <div class="kv-item"><span>登录态有效期</span><strong>3 天（重启持久化）</strong></div>
+              </div>
+              <div class="guide-list">
+                <div class="guide-item"><span class="guide-num">1</span><div><b>不传输明文密码</b>浏览器本地完成摘要与单次挑战签名，中间人或反代无法获取原始密码。</div></div>
+                <div class="guide-item"><span class="guide-num">2</span><div><b>自动吊销旧会话</b>修改管理员或访客密码后，所有历史浏览器会话与待兑换授权码会立即失效。</div></div>
+              </div>
+            </div>
+          </aside>
         </div>
       </section>
     </main>
   </div>
 </div>
+<dialog id="rename-dialog" class="modal" aria-labelledby="rename-dialog-title">
+  <form method="post" action="/">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="device" id="rename-device-id">
+    <div class="modal-head">
+      <h3 id="rename-dialog-title">重命名设备</h3>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">{{template "i-x"}}</button>
+    </div>
+    <div class="modal-body">
+      <label class="field"><span class="label">设备名称</span>
+        <input id="rename-device-name" name="name" maxlength="100" required>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn secondary sm" data-close-dialog>取消</button>
+      <button class="btn primary sm" name="action" value="device-rename">保存名称</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="guide-dialog" class="modal wide" aria-labelledby="guide-dialog-title">
+  <div class="modal-head">
+    <h3 id="guide-dialog-title">设备接入与网关概览</h3>
+    <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">{{template "i-x"}}</button>
+  </div>
+  <div class="modal-body">
+    <div class="kv-list">
+      <div class="kv-item"><span>当前 Server 版本</span><code>{{.CurrentVersion}}</code></div>
+      <div class="kv-item"><span>运行平台</span><code>{{.CurrentPlatform}}</code></div>
+      <div class="kv-item"><span>泛域名后缀</span><code>*.{{.Domain}}</code></div>
+      <div class="kv-item"><span>热更新状态</span><strong>{{if .UpdateEnabled}}已启用（{{.UpdateChannel}}）{{else}}未启用{{end}}</strong></div>
+    </div>
+    <div class="guide-list" style="margin-top:0">
+      <div class="guide-item"><span class="guide-num">1</span><div><b>生成预置客户端</b>前往「安装包」选择 OpenWrt 或桌面架构，生成带 Server 地址的包。</div></div>
+      <div class="guide-item"><span class="guide-num">2</span><div><b>启动并批准设备</b>客户端运行后自动登记，在此处点击「批准」即可建立 WSS 隧道。</div></div>
+      <div class="guide-item"><span class="guide-num">3</span><div><b>绑定子域名映射</b>批准后可在「域名映射」将固定子域名指向内网 HTTP(S) 服务。</div></div>
+    </div>
+  </div>
+  <div class="modal-foot">
+    <a class="btn secondary sm" href="#hot-update" data-close-dialog>{{template "i-sparkles"}}热更新设置</a>
+    <a class="btn primary sm" href="#packages" data-close-dialog>{{template "i-download"}}生成安装包</a>
+  </div>
+</dialog>
+<script src="/.lanrelay/package-selector.js" defer></script>
 <script src="/.lanrelay/password.js" defer></script>
 </body></html>{{end}}
 
