@@ -365,6 +365,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		fullHost := hostname + "." + a.domain
+		if fullHost == a.admin {
+			err = errors.New("该域名已用于管理后台")
+			break
+		}
 		if !validDomain(fullHost) {
 			err = errors.New("域名过长")
 			break

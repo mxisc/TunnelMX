@@ -32,7 +32,7 @@ func TestFirstRunSetup(t *testing.T) {
 	if !strings.Contains(page.Body.String(), "初始化 Server") {
 		t.Fatal("initialization form missing")
 	}
-	form := url.Values{"admin": {"Panel.Example.Test"}, "domain": {"example.test"},
+	form := url.Values{"admin": {"Panel.Example.Test"}, "domain": {"panel.example.test"},
 		"admin_password": {"first-admin-password"}, "viewer_password": {"first-viewer-password"}}
 	crossOrigin := httptest.NewRequest(http.MethodPost, "https://bootstrap.example.test/", strings.NewReader(form.Encode()))
 	crossOrigin.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -49,10 +49,10 @@ func TestFirstRunSetup(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("invalid setup created state")
 	}
-	form.Set("domain", "tunnel.example.test")
+	form.Set("domain", "example.test")
 	// Setup also accepts sha256: digests from the browser so plaintext passwords are not sent.
 	shaForm := url.Values{
-		"admin": {"Panel.Example.Test"}, "domain": {"tunnel.example.test"},
+		"admin": {"Panel.Example.Test"}, "domain": {"example.test"},
 		"admin_password": {passwordDigestPrefix + digest("first-admin-password")},
 		"viewer_password": {passwordDigestPrefix + digest("first-viewer-password")},
 	}

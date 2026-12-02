@@ -15,7 +15,7 @@ go build -o lanrelay .
 
 初始化与登录应使用 HTTPS 或本机回环地址。浏览器在登录和验证当前密码时通过 Web Crypto 计算 PBKDF2-HMAC-SHA256 与一次性随机挑战码的 HMAC 证明，在初始化和修改新密码时仅发送 SHA-256 摘要，全程不传输明文密码，也不接受静态摘要重放登录。服务端以带随机盐的 PBKDF2-HMAC-SHA256 存储密码验证值，旧 bcrypt 密码首次验证成功后自动迁移。
 
-在向导中填入后台域名（例如 `panel.example.com`）、泛域名后缀（例如 `tunnel.example.com`）及两个独立密码。完成后 Server 立即启用后台，向导关闭。首次配置可通过本机或 SSH 转发完成。应用启动时会继续读取已有状态文件。
+在向导中填入后台域名（例如 `panel.tunnel.example.com`）、泛域名后缀（例如 `tunnel.example.com`）及两个独立密码。后台域名保留给控制台使用。完成后 Server 立即启用后台，向导关闭。首次配置可通过本机或 SSH 转发完成。应用启动时会继续读取已有状态文件。
 
 在 DNS 服务商把后台域名和 `*.tunnel.example.com` 指向公网入口，再配置覆盖两个名称的 HTTPS 证书。可以在现有 HTTPS 网关保留原始 Host 转发到默认的 `127.0.0.1:8080`，同时支持 WebSocket Upgrade 和长连接。也可以让 Server 直接处理 TLS：
 
