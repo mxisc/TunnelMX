@@ -256,6 +256,7 @@ func TestBrowserErrors(t *testing.T) {
 		r.Header.Set("Origin", "https://"+a.admin)
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Accept", accept)
+		r.Header.Set("X-TunnelMX-PJAX", "1")
 		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: session})
 		result := httptest.NewRecorder()
 		a.ServeHTTP(result, r)
@@ -282,6 +283,14 @@ func TestBrowserErrors(t *testing.T) {
 		t.Fatal("expected an HTML error page with a way back")
 	}
 
+	form.Set("accelerator", "https://proxy.example/{url}")
+	pjax := request(http.MethodPost, "/", "text/html", form)
+	expectCode(t, pjax, http.StatusNoContent)
+	if pjax.Header().Get("X-TunnelMX-Location") != "/#pipeline" || pjax.Header().Get("Location") != "" || pjax.Body.Len() != 0 {
+		t.Fatal("expected a same-document PJAX redirect with its section intact")
+	}
+
+	form.Set("accelerator", "http://proxy.example/{url}")
 	plain := request(http.MethodPost, "/", "*/*", form)
 	expectCode(t, plain, http.StatusBadRequest)
 	if !strings.HasPrefix(plain.Header().Get("Content-Type"), "text/plain") || !strings.Contains(plain.Body.String(), message) {

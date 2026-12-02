@@ -55,6 +55,10 @@ func (g *firstRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		active.ServeHTTP(w, r)
 		return
 	}
+	if r.URL.Path == internal+"package-selector.js" {
+		servePackageSelector(w, r)
+		return
+	}
 	if r.URL.Path == internal+"password.js" {
 		servePasswordScript(w, r)
 		return
@@ -65,7 +69,7 @@ func (g *firstRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
 	switch r.Method {
 	case http.MethodGet:
 		render(w, "setup", page{})

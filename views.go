@@ -568,7 +568,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 {{define "login"}}{{template "head"}}<body class="auth-body">
 <div class="auth-card">
   <aside class="auth-art">
-    <a class="brand" href="/">{{template "brand"}}</a>
+    <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">把家里的服务，<br>安全地带到任何地方。</h2>
       <div class="art-badges">
@@ -579,7 +579,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </div>
   </aside>
   <div class="auth-form">
-    <a class="brand mobile-brand" href="/">{{template "brand"}}</a>
+    <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
     <span class="eyebrow">控制台入口</span>
     <h1>登录管理后台</h1>
     <p class="auth-desc">输入管理员密码以管理内网设备、域名映射与访客权限。</p>
@@ -592,13 +592,14 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </form>
   </div>
 </div>
+<script src="/.lanrelay/package-selector.js" defer></script>
 <script src="/.lanrelay/password.js" defer></script>
 </body></html>{{end}}
 
 {{define "visit"}}{{template "head"}}<body class="auth-body">
 <div class="auth-card">
   <aside class="auth-art">
-    <a class="brand" href="/">{{template "brand"}}</a>
+    <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">仅需一次认证，<br>即可访问内网服务。</h2>
       <div class="art-badges">
@@ -608,7 +609,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </div>
   </aside>
   <div class="auth-form">
-    <a class="brand mobile-brand" href="/">{{template "brand"}}</a>
+    <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
     <span class="eyebrow">访客入口</span>
     <h1 class="guest-host">{{.Hostname}}</h1>
     {{if .GuestPassword}}
@@ -626,6 +627,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
       <span class="go">{{template "i-arrow-right"}}</span></a>{{end}}</div>{{end}}
   </div>
 </div>
+<script src="/.lanrelay/package-selector.js" defer></script>
 <script src="/.lanrelay/password.js" defer></script>
 </body></html>{{end}}
 
@@ -651,13 +653,13 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 {{define "setup"}}{{template "head"}}<body class="auth-body">
 <div class="auth-card setup-card">
   <aside class="auth-art">
-    <a class="brand" href="/">{{template "brand"}}</a>
+    <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">三步完成部署。</h2>
     </div>
   </aside>
   <div class="auth-form">
-    <a class="brand mobile-brand" href="/">{{template "brand"}}</a>
+    <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
     <span class="eyebrow">首次部署</span>
     <h1>初始化 Server</h1>
     <p class="auth-desc">配置管理后台域名、泛域名后缀与初始访问密码。</p>
@@ -683,6 +685,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </form>
   </div>
 </div>
+<script src="/.lanrelay/package-selector.js" defer></script>
 <script src="/.lanrelay/password.js" defer></script>
 </body></html>{{end}}
 
@@ -691,14 +694,14 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
   <span class="big-icon green">{{template "i-shield"}}</span>
   <h1>初始化完成</h1>
   <p>控制台已启用，现在可以前往管理后台接入设备并创建域名映射。</p>
-  <a class="btn primary" href="{{.SetupLoginURL}}">{{template "i-arrow-right"}}打开管理后台</a>
+  <a class="btn primary" href="{{.SetupLoginURL}}" data-pjax>{{template "i-arrow-right"}}打开管理后台</a>
 </div>
 </body></html>{{end}}
 
 {{define "panel"}}{{template "head"}}<body class="app-body">
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="/">{{template "brand"}}</a>
+    <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <nav class="nav" aria-label="管理导航">
       <span class="nav-label">核心网络</span>
       <a href="#devices">{{template "i-devices"}}<span>内网设备</span>{{if .Pending}}<span class="nav-pill amber">{{.Pending}}</span>{{end}}</a>
@@ -743,7 +746,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
               {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
               <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
-              <a class="btn secondary sm" href="/#devices">{{template "i-refresh"}}刷新状态</a>
+              <a class="btn secondary sm" href="/#devices" data-pjax>{{template "i-refresh"}}刷新状态</a>
             </div>
           </div>
           {{if or (gt .Pending 0) (gt .Approved 0)}}

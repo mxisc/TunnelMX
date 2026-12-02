@@ -21,11 +21,21 @@ func wantsHTML(r *http.Request) bool {
 // Capture only plain-text errors produced by TunnelMX page handlers.
 type browserErrorWriter struct {
 	http.ResponseWriter
-	status  int
-	message strings.Builder
+	status     int
+	pjax       bool
+	redirected bool
+	message    strings.Builder
 }
 
 func (w *browserErrorWriter) WriteHeader(status int) {
+	if w.pjax && status == http.StatusSeeOther && w.Header().Get("Location") != "" {
+		w.Header().Set("X-TunnelMX-Location", w.Header().Get("Location"))
+		w.Header().Del("Location")
+		w.Header().Del("Content-Type")
+		w.redirected = true
+		w.ResponseWriter.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if status >= 400 && strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
 		w.status = status
 		return
@@ -34,6 +44,9 @@ func (w *browserErrorWriter) WriteHeader(status int) {
 }
 
 func (w *browserErrorWriter) Write(data []byte) (int, error) {
+	if w.redirected {
+		return len(data), nil
+	}
 	if w.status != 0 {
 		return w.message.Write(data)
 	}
@@ -45,7 +58,7 @@ func serveBrowserPage(w http.ResponseWriter, r *http.Request, handler http.Handl
 		handler(w, r)
 		return
 	}
-	result := &browserErrorWriter{ResponseWriter: w}
+	result := &browserErrorWriter{ResponseWriter: w, pjax: r.Header.Get("X-TunnelMX-PJAX") == "1"}
 	handler(result, r)
 	if result.status == 0 {
 		return
