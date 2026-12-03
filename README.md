@@ -94,6 +94,8 @@ go build -o lanrelay .
 
 工作流按源码和 CPU 架构缓存编译好的静态 Agent，只在没有匹配缓存时编译。OpenWrt 打包始终在 GitHub runner 使用 OpenWrt SDK 完成。公网 Server 只向 GitHub 传当前 HTTPS 管理域名、固件系列、设备目标和任务 ID，工作流直接上传单个 `.ipk`、`.apk` 或桌面端 `.zip` 产物，后台提供对应下载链接。
 
+OpenWrt 客户端可在离线环境安装。客户端优先使用系统信任库，系统没有根证书时使用随二进制分发的 [Mozilla 根证书快照](https://curl.se/docs/caextract.html)（MPL-2.0）。
+
 预置地址的包安装后由 OpenWrt 的包管理器启动 `procd` 服务。Agent 首次运行生成设备 ID 和随机凭据，保存在本机的 `/etc/lanrelay/agent.json`。用户无需处理该文件。Server 保存凭据摘要，后台显示「待审核」。批准后 Agent 会建立隧道，管理员可为其配置映射。拒绝或吊销后，该设备身份无法建隧道。需要重新登记时，在软路由停止服务、移走旧设备配置，再启动服务。重新绑定到不同 Server 时，应先安装带新地址的包，再清除旧设备配置。
 
 本地可使用与 CI 相同的脚本生成带地址的包：

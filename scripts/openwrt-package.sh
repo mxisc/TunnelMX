@@ -26,7 +26,7 @@ cp -R "$root/packaging/openwrt/." "$staging/"
 (
   cd "$root"
   CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOARM="${GOARM:-7}" GOMIPS=softfloat \
-    go build -trimpath -ldflags='-s -w' -o "$staging/files/lanrelay" .
+    go build -tags openwrt -trimpath -ldflags='-s -w' -o "$staging/files/lanrelay" .
 )
 # OpenWrt 24.10 builds an ipk. OpenWrt 25.12 and newer build an apk.
 make -C "$sdk" package/lanrelay/compile CONFIG_PACKAGE_lanrelay=m V=s

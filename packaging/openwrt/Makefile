@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=lanrelay
 PKG_VERSION:=0.1.0
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -10,7 +10,6 @@ define Package/lanrelay
   SECTION:=net
   CATEGORY:=Network
   TITLE:=TunnelMX tunnel agent
-  DEPENDS:=+ca-bundle
 endef
 
 define Package/lanrelay/conffiles

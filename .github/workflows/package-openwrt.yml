@@ -44,7 +44,7 @@ jobs:
         id: binary
         with:
           path: .package-cache/lanrelay
-          key: tunnelmx-static-${{ steps.target.outputs.os }}-${{ steps.target.outputs.arch }}-${{ steps.target.outputs.arm }}-${{ hashFiles('*.go', 'go.mod', 'go.sum', 'package-targets.tsv') }}
+          key: tunnelmx-static-${{ env.LANRELAY_PACKAGE_VERSION }}-${{ steps.target.outputs.os }}-${{ steps.target.outputs.arch }}-${{ steps.target.outputs.arm }}-${{ hashFiles('*.go', 'go.mod', 'go.sum', 'package-targets.tsv', 'certs/mozilla.pem') }}
       - name: Cross-compile Agent when binary is absent
         if: steps.binary.outputs.cache-hit != 'true'
         env:
@@ -54,7 +54,11 @@ jobs:
           GOMIPS: softfloat
         run: |
           mkdir -p .package-cache
-          CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
+          build_flags=()
+          if [[ "$LANRELAY_PACKAGE_VERSION" != desktop ]]; then
+            build_flags=(-tags openwrt)
+          fi
+          CGO_ENABLED=0 go build "${build_flags[@]}" -trimpath -ldflags='-s -w' -o .package-cache/lanrelay .
       - name: Generate client package
         id: package
         run: |
