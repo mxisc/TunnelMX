@@ -29,9 +29,16 @@ const pjaxScript = `
     page.querySelectorAll("script").forEach(script => script.remove());
     document.title = page.title;
     if (document.body.classList.contains("app-body") && page.body.classList.contains("app-body")) {
-      for (const selector of [".sidebar", ".main", "#rename-dialog", "#guide-dialog"]) {
+      for (const selector of [".sidebar", ".topbar", ".overview-strip", "#rename-dialog", "#guide-dialog"]) {
         document.querySelector(selector).replaceWith(page.querySelector(selector));
       }
+      // Keep fragment targets attached so the selected pane stays visible.
+      for (const pane of document.querySelectorAll(".pane[id]")) {
+        pane.replaceChildren(...page.getElementById(pane.id).childNodes);
+      }
+      document.querySelector("[data-panel-error]")?.remove();
+      const error = page.querySelector("[data-panel-error]");
+      if (error) document.querySelector(".overview-strip").after(error);
     } else {
       document.body.replaceWith(page.body);
     }
@@ -52,7 +59,9 @@ const pjaxScript = `
     if (controller.signal.aborted) return;
     if (!page) throw new Error("暂时无法加载页面");
     const previousHash = location.hash;
-    history.replaceState(null, "", url.pathname + url.search + previousHash);
+    if (url.pathname !== location.pathname || url.search !== location.search) {
+      history.replaceState(null, "", url.pathname + url.search + previousHash);
+    }
     displayPage(page);
     if (url.hash !== previousHash) location.replace(url.hash || "#");
   }
