@@ -32,6 +32,7 @@ func (w *browserErrorWriter) WriteHeader(status int) {
 		w.Header().Set("X-TunnelMX-Location", w.Header().Get("Location"))
 		w.Header().Del("Location")
 		w.Header().Del("Content-Type")
+		w.Header().Del("Content-Length")
 		w.redirected = true
 		w.ResponseWriter.WriteHeader(http.StatusNoContent)
 		return

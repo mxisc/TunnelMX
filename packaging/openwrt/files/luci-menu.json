@@ -1,0 +1,13 @@
+{
+  "admin/services/tunnelmx": {
+    "title": "TunnelMX",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "tunnelmx/status"
+    },
+    "depends": {
+      "acl": [ "luci-app-tunnelmx" ]
+    }
+  }
+}

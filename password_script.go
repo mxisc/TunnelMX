@@ -51,6 +51,7 @@ const passwordScript = `
         for (const el of form.querySelectorAll("input[data-generated-password]")) {
           el.remove();
         }
+        form.removeAttribute("aria-busy");
         busy = false;
       };
 
@@ -65,6 +66,8 @@ const passwordScript = `
         event.preventDefault();
         if (busy) return;
         busy = true;
+        form.setAttribute("aria-busy", "true");
+        form.querySelector("[data-submit-error]")?.remove();
         for (const el of form.querySelectorAll("input[data-generated-password]")) {
           el.remove();
         }
@@ -112,8 +115,11 @@ const passwordScript = `
           if (window.tunnelMXSubmit) {
             const data = new FormData(form, event.submitter);
             for (const [name, value] of submitted) data.set(name, value);
-            await window.tunnelMXSubmit(form, data);
-            clearGenerated();
+            try {
+              await window.tunnelMXSubmit(form, data, event.submitter);
+            } finally {
+              clearGenerated();
+            }
             return;
           }
 
@@ -132,6 +138,7 @@ const passwordScript = `
         } catch (error) {
           active.setCustomValidity(error.message);
           active.reportValidity();
+          form.removeAttribute("aria-busy");
           busy = false;
         }
       });

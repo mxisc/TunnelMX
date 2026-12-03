@@ -75,6 +75,7 @@ code{font-family:var(--mono);font-size:.9em}
 button{font:inherit;color:inherit;cursor:pointer}
 button,a,input,select,summary{touch-action:manipulation}
 button:disabled{cursor:default;opacity:.48;pointer-events:none}
+form[aria-busy="true"] button,a[aria-busy="true"]{opacity:.6;pointer-events:none;cursor:progress}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 svg{display:block;width:16px;height:16px;flex:none}
 ::selection{background:rgba(99,102,241,.24)}
@@ -583,7 +584,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     <span class="eyebrow">控制台入口</span>
     <h1>登录管理后台</h1>
     <p class="auth-desc">输入管理员密码以管理内网设备、域名映射与访客权限。</p>
-    <form method="post" class="form-list">
+    <form method="post" action="/" class="form-list">
       <label class="field"><span class="label">管理员密码</span>
         <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
       </label>
@@ -726,7 +727,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
       <div class="topbar-actions">
         <a class="btn secondary sm" href="#routes">{{template "i-plus"}}添加映射</a>
         <a class="btn primary sm" href="#packages">{{template "i-download"}}生成安装包</a>
-        <form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost sm" name="action" value="logout">{{template "i-logout"}}退出登录</button></form>
+        <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn ghost sm" name="action" value="logout">{{template "i-logout"}}退出登录</button></form>
       </div>
     </div>
     <main class="content">
@@ -744,7 +745,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
             <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2><p class="card-title-sub">共 {{.Approved}} 台已批准 · {{.Online}} 台在线 · {{.Pending}} 台待审核</p></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
-              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
+              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
               <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
               <a class="btn secondary sm" href="/#devices" data-pjax>{{template "i-refresh"}}刷新状态</a>
             </div>
@@ -775,7 +776,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
                 {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
               </div>
               <div class="dev-actions">
-                <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
+                <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
                 {{if eq .Review "pending"}}<button class="btn primary sm" name="action" value="device-approve">{{template "i-check"}}批准</button><button class="btn danger sm" name="action" value="device-reject">{{template "i-x"}}拒绝</button>
                 {{else}}{{if .Online}}{{if $.UpdateEnabled}}<button class="btn {{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}primary{{else}}secondary{{end}} sm" name="action" value="update-push-device">{{template "i-sparkles"}}{{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}更新到 {{$.UpdateLatestVersion}}{{else}}更新{{end}}</button>{{else}}<a class="btn secondary sm" href="#hot-update" title="请先在「全平台热更新」配置清单并启用">{{template "i-sparkles"}}更新</a>{{end}}{{else}}<button type="button" class="btn secondary sm" disabled title="设备离线，上线后可推送更新">{{template "i-sparkles"}}更新</button>{{end}}<button class="btn danger sm" name="action" value="device-delete">{{template "i-trash"}}吊销</button>{{end}}</form>
                 <button type="button" class="icon-btn" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" aria-label="重命名 {{.Name}}" title="重命名">{{template "i-pencil"}}</button>
@@ -797,7 +798,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               </div>
               <div class="row-side">
                 <span class="status danger">已拒绝或吊销</span>
-                <form method="post" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
+                <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
                   <button class="btn ghost sm" name="action" value="device-purge">{{template "i-trash"}}彻底移除</button>
                 </form>
               </div>
@@ -816,7 +817,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
             </div>
             <div class="card-body">
             {{if .Approved}}
-              <form method="post" class="form stack">
+              <form method="post" action="/" class="form stack">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
                 <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
                 <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
@@ -827,7 +828,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在 <a href="#devices">内网设备</a> 批准至少一台设备，再创建子域名映射。</span></div></div>
             {{end}}
               <div class="guide-list">
-                <div class="guide-item"><span class="guide-num">!</span><div><b>目标地址限制</b>仅允许私有 IP 或回环地址的 <code>http://</code> / <code>https://</code> 源站；保存同名子域名会覆盖旧映射并使旧访客会话失效。</div></div>
+                <div class="guide-item"><span class="guide-num">!</span><div><b>目标地址限制</b>仅允许私有 IP 或回环地址的 <code>http://</code> / <code>https://</code> 源站（<code>https://</code> 支持内网自签名证书）；保存同名子域名会覆盖旧映射并使旧访客会话失效。</div></div>
               </div>
             </div>
           </div>
@@ -845,7 +846,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               </div>
               <div class="row-side"><div class="row-actions">
                 <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
-                <form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
+                <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
               </div></div>
             </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b><span>在左侧填写子域名和内网地址即可创建转发规则。</span></div>{{end}}
             </div>
@@ -882,7 +883,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
           <div class="card pane-card">
             <div class="card-head">
               <div class="card-title"><span class="tile amber">{{template "i-download"}}</span><div class="card-title-text"><h2>构建任务</h2><p class="card-title-sub">产物在 GitHub Actions 保留 7 天</p></div></div>
-              <form id="package-refresh-form" method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
+              <form id="package-refresh-form" method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
             </div>
             <div class="list" id="package-jobs">
               {{template "package-jobs" .}}
@@ -899,7 +900,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               {{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}
             </div>
             <div class="card-body">
-              <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+              <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
                 <div class="form-cols">
                   <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
                   <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
@@ -937,7 +938,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
             </div>
             <div class="card-body">
               {{if .UpdateLastError}}<div class="alert mb" role="alert">{{template "i-alert"}}<span>清单校验失败：{{.UpdateLastError}}</span></div>{{end}}
-              <form method="post" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+              <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
                 <div class="check-group">
                   <label class="check"><input type="checkbox" name="enabled" {{if .UpdateEnabled}}checked{{end}}>启用全平台热更新</label>
                   <label class="check"><input type="checkbox" name="auto_check" {{if .UpdateAutoCheck}}checked{{end}}>Agent 定时自动检查更新</label>
@@ -961,7 +962,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
           <aside class="card pane-card">
             <div class="card-head">
               <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">签名清单校验与实时推送</p></div></div>
-              {{if .UpdateManifestURL}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>{{end}}
+              {{if .UpdateManifestURL}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>{{end}}
             </div>
             <div class="card-body">
               <div class="kv-list">
@@ -972,8 +973,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
               {{if .UpdatePlatforms}}<div class="row-meta" style="margin-top:12px">{{range .UpdatePlatforms}}<span class="tag">{{.}}</span>{{end}}</div>{{end}}
               {{if .UpdateLatestNotes}}<p class="note">{{.UpdateLatestNotes}}</p>{{end}}
               <div class="pane-side-actions">
-                {{if and .UpdateEnabled (gt .Online 0)}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
-                {{if .UpdateServerReady}}<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
+                {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
+                {{if .UpdateServerReady}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
               </div>
               <p class="note">生成密钥与签名清单：<code>lanrelay keygen</code> 生成密钥对，使用 <code>LANRELAY_UPDATE_SIGNING_KEY=... lanrelay sign-manifest -manifest manifest.json -out signed-manifest.json</code> 签名后托管到 HTTPS 地址。</p>
             </div>

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"fmt"
 	"log"
 	"net"
@@ -220,9 +221,20 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	}
 	upgraded := result
 	a.mu.Lock()
-	if a.data.DisableGuestPassword || viewerHash != a.data.ViewerHash || mapping != a.data.Routes[hostname] {
+	if a.data.DisableGuestPassword || mapping != a.data.Routes[hostname] {
 		a.mu.Unlock()
 		http.Error(w, "访问设置已变更，请重新登录", http.StatusUnauthorized)
+		return
+	}
+	if viewerHash != a.data.ViewerHash {
+		latestHash := a.data.ViewerHash
+		nonce, salt := a.issueChallengeLocked("login:viewer", latestHash, loginChallengeLifetime)
+		a.mu.Unlock()
+		view.LoginError = "访问密码已变更，请重新输入"
+		view.LegacyPassword = legacyPassword(latestHash)
+		view.AuthSalt = salt
+		view.AuthNonce = nonce
+		renderStatus(w, "visit", view, http.StatusUnauthorized)
 		return
 	}
 	if upgraded != "" {
@@ -273,6 +285,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		IdleConnTimeout:       60 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true},
 		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 			return openTarget(ctx, session, address)
 		},
@@ -368,6 +381,23 @@ func sameOriginHostPort(a, b *url.URL) bool {
 	return pa == pb
 }
 
+func sameTargetHost(location, target *url.URL) bool {
+	if sameOriginHostPort(location, target) {
+		return true
+	}
+	if location == nil || target == nil || !strings.EqualFold(location.Hostname(), target.Hostname()) {
+		return false
+	}
+	locDef := defaultSchemePort(location.Scheme)
+	tgtDef := defaultSchemePort(target.Scheme)
+	if locDef == "" || tgtDef == "" {
+		return false
+	}
+	locPort := location.Port()
+	tgtPort := target.Port()
+	return (locPort == "" || locPort == locDef) && (tgtPort == "" || tgtPort == tgtDef)
+}
+
 func sanitizeHeaderToken(raw string) string {
 	s := strings.TrimSpace(raw)
 	if len(s) > 32 {
@@ -414,7 +444,7 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 				}
 			}
 			location, err := response.Location()
-			if err == nil && sameOriginHostPort(location, target) {
+			if err == nil && sameTargetHost(location, target) {
 				location.Scheme, location.Host = "https", publicHost
 				response.Header.Set("Location", location.String())
 			}

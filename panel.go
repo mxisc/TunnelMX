@@ -223,6 +223,16 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !signedIn {
+		if r.PostForm.Get("action") == "logout" {
+			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if !r.PostForm.Has("password") && (r.PostForm.Has("action") || r.PostForm.Has("csrf")) {
+			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
+			renderStatus(w, "login", page{LoginError: "会话已失效，请重新登录", LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusUnauthorized)
+			return
+		}
 		status, result := a.checkLoginPassword(r, "login:admin", adminHash, r.PostForm.Get("password"))
 		if status != 0 {
 			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)

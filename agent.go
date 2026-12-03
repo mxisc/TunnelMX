@@ -330,6 +330,7 @@ func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 	dialer := net.Dialer{Timeout: 5 * time.Second}
 	target, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
+		log.Printf("dial %s: %v", address, err)
 		_, _ = stream.Write([]byte{1})
 		return
 	}

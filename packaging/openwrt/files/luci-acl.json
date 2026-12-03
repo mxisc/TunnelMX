@@ -1,0 +1,15 @@
+{
+  "luci-app-tunnelmx": {
+    "description": "Grant access to TunnelMX status and service control",
+    "read": {
+      "file": {
+        "/usr/libexec/tunnelmx-status": [ "exec" ]
+      }
+    },
+    "write": {
+      "file": {
+        "/etc/init.d/lanrelay": [ "exec" ]
+      }
+    }
+  }
+}

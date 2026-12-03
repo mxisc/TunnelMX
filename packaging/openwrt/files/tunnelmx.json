@@ -1,0 +1,15 @@
+{
+  "name": "tunnelmx",
+  "title": "TunnelMX",
+  "title_en": "TunnelMX",
+  "entry": "/cgi-bin/luci/admin/services/tunnelmx",
+  "author": "TunnelMX",
+  "website": "",
+  "version": "0.1.0",
+  "release": 4,
+  "arch": ["all"],
+  "description": "TunnelMX 内网穿透客户端",
+  "description_en": "TunnelMX tunnel agent",
+  "tags": ["net", "tool"],
+  "depends": ["lanrelay"]
+}
