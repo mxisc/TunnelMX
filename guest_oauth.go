@@ -206,9 +206,38 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 		return
 	}
 	account, exists := a.data.Guests[key]
+	if exists {
+		if !a.guestAllowed(key) {
+			a.mu.Unlock()
+			message := "账号等待管理员审批"
+			if account.Status == "denied" {
+				message = "账号未获访问授权"
+			}
+			render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: flow.Host,
+				GuestRetry: internal + "visit?" + (url.Values{"host": {flow.Host}, "next": {flow.Next}}).Encode()})
+			return
+		}
+		grant := a.issueGrantLocked("grant:"+flow.Revision, 45*time.Second, key)
+		a.mu.Unlock()
+		redirectGuest(w, r, flow.Host, flow.Next, grant)
+		return
+	}
+	a.mu.Unlock()
+
+	a.saveMu.Lock()
+	a.mu.RLock()
+	if a.data.Social[flow.Provider] != flow.Config || a.data.Routes[flow.Host].Revision != flow.Revision {
+		a.mu.RUnlock()
+		a.saveMu.Unlock()
+		http.Error(w, "访问设置已变更，请重新登录", http.StatusForbidden)
+		return
+	}
+	account, exists = a.data.Guests[key]
+	var data state
 	if !exists {
 		if len(a.data.Guests) >= 1000 {
-			a.mu.Unlock()
+			a.mu.RUnlock()
+			a.saveMu.Unlock()
 			http.Error(w, "访客登记已满，请联系管理员", http.StatusTooManyRequests)
 			return
 		}
@@ -217,18 +246,30 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			name = "账号 " + key[:12]
 		}
 		account = guestAccount{Provider: flow.Provider, ClientID: flow.Config.ClientID, Name: name, Status: "pending"}
-		data := a.data
+		data = a.data
 		data.Guests = maps.Clone(data.Guests)
 		if data.Guests == nil {
 			data.Guests = make(map[string]guestAccount)
 		}
 		data.Guests[key] = account
-		if err := a.save(data); err != nil {
-			a.mu.Unlock()
+	}
+	a.mu.RUnlock()
+	if !exists {
+		if err := a.commitState(data); err != nil {
+			a.saveMu.Unlock()
 			http.Error(w, "无法登记访客，请联系管理员", http.StatusInternalServerError)
 			return
 		}
 	}
+	a.saveMu.Unlock()
+
+	a.mu.Lock()
+	if a.data.Social[flow.Provider] != flow.Config || a.data.Routes[flow.Host].Revision != flow.Revision {
+		a.mu.Unlock()
+		http.Error(w, "访问设置已变更，请重新登录", http.StatusForbidden)
+		return
+	}
+	account = a.data.Guests[key]
 	if !a.guestAllowed(key) {
 		a.mu.Unlock()
 		message := "账号等待管理员审批"
@@ -239,7 +280,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			GuestRetry: internal + "visit?" + (url.Values{"host": {flow.Host}, "next": {flow.Next}}).Encode()})
 		return
 	}
-	grant := a.issueGuest("grant:"+flow.Revision, 45*time.Second, key)
+	grant := a.issueGrantLocked("grant:"+flow.Revision, 45*time.Second, key)
 	a.mu.Unlock()
 	redirectGuest(w, r, flow.Host, flow.Next, grant)
 }

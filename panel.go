@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"errors"
 	"html/template"
@@ -8,7 +9,10 @@ import (
 	"maps"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -55,19 +59,19 @@ type page struct {
 func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	failure, _ := r.Context().Value(browserErrorKey{}).(browserError)
 	id := readSession(r)
-	a.mu.Lock()
+	a.mu.RLock()
 	signedIn := a.valid(id, "admin", false)
 	adminHash := a.data.AdminHash
-	a.mu.Unlock()
+	a.mu.RUnlock()
 
 	if r.Method == http.MethodGet && r.URL.Query().Get("fragment") == "package-jobs" {
 		if !signedIn {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		a.mu.Lock()
+		a.mu.RLock()
 		jobs, service := maps.Clone(a.data.Builds), a.build
-		a.mu.Unlock()
+		a.mu.RUnlock()
 		render(w, "package-jobs", page{CSRF: digest(id), Builds: buildRows(r.Context(), jobs, service)})
 		return
 	}
@@ -166,7 +170,11 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		if service != nil {
 			view.BuildReady, view.BuildRepo, view.BuildRef, view.BuildAccelerator = true, service.repo, service.ref, service.accelerator
 		}
-		view.Builds = buildRows(r.Context(), jobs, service)
+		if r.URL.Query().Get("sync") == "packages" {
+			view.Builds = buildRows(r.Context(), jobs, service)
+		} else {
+			view.Builds = cachedBuildRows(jobs, service)
+		}
 		guestRank := func(status string) int {
 			switch status {
 			case "pending":
@@ -243,28 +251,43 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		upgraded := result
+		a.saveMu.Lock()
 		a.mu.Lock()
 		if adminHash != a.data.AdminHash {
 			latestHash := a.data.AdminHash
 			nonce, salt := a.issueChallengeLocked("login:admin", latestHash, loginChallengeLifetime)
 			a.mu.Unlock()
+			a.saveMu.Unlock()
 			renderStatus(w, "login", page{LoginError: "密码已变更，请重新登录", LegacyPassword: legacyPassword(latestHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusUnauthorized)
 			return
 		}
-		if upgraded != "" {
-			data := a.data
-			data.AdminHash = upgraded
-			if err := a.save(data); err != nil {
-				log.Printf("migrate admin password: %v", err)
+		now := time.Now()
+		if len(a.tickets) >= 512 {
+			for key, value := range a.tickets {
+				if !now.Before(value.Expires) {
+					delete(a.tickets, key)
+				}
 			}
 		}
-		id = a.issue("admin", loginLifetime)
-		a.mu.Unlock()
-		if id == "" {
+		if len(a.tickets) >= 4096 {
+			a.mu.Unlock()
+			a.saveMu.Unlock()
 			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
 			renderStatus(w, "login", page{LoginError: "请稍后重试", LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusServiceUnavailable)
 			return
 		}
+		id = secret()
+		a.tickets[digest(id)] = ticket{Scope: "admin", Expires: now.Add(loginLifetime)}
+		data := a.data
+		if upgraded != "" {
+			data.AdminHash = upgraded
+		}
+		data.Sessions = a.snapshotSessionsLocked(now)
+		a.mu.Unlock()
+		if err := a.commitState(data); err != nil {
+			log.Printf("persist login state: %v", err)
+		}
+		a.saveMu.Unlock()
 		setSession(w, id)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -286,13 +309,16 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if !a.valid(sessionID, "admin", false) {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	a.mu.RLock()
+	validSession := a.valid(sessionID, "admin", false)
+	data := a.data
+	a.mu.RUnlock()
+	if !validSession {
 		http.Error(w, "会话已失效", http.StatusForbidden)
 		return
 	}
-	data := a.data
 	data.Devices = maps.Clone(data.Devices)
 	data.Routes = maps.Clone(data.Routes)
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
@@ -314,10 +340,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		http.Redirect(w, r, "/#devices", http.StatusSeeOther)
 		return
 	case "refresh-packages":
-		http.Redirect(w, r, "/#packages", http.StatusSeeOther)
+		http.Redirect(w, r, "/?sync=packages#packages", http.StatusSeeOther)
 		return
 	case "logout":
-		a.revokeSessionLocked(sessionID)
+		a.revokeSession(sessionID)
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -402,14 +428,21 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := a.save(data); err != nil {
+	if err := a.commitState(data); err != nil {
 		log.Printf("save state: %v", err)
 		http.Error(w, "无法保存配置", http.StatusInternalServerError)
 		return
 	}
-	if tunnel := a.tunnels[revoke]; tunnel != nil {
-		delete(a.tunnels, revoke)
-		go tunnel.close()
+	if revoke != "" {
+		a.mu.Lock()
+		tunnel := a.tunnels[revoke]
+		if tunnel != nil {
+			delete(a.tunnels, revoke)
+		}
+		a.mu.Unlock()
+		if tunnel != nil {
+			go tunnel.close()
+		}
 	}
 	http.Redirect(w, r, location, http.StatusSeeOther)
 }
@@ -429,26 +462,45 @@ var views = template.Must(template.New("pages").Funcs(template.FuncMap{
 	"packageSelectorURL": func() string { return internal + "package-selector.js?v=" + packageSelectorVersion },
 	"passwordScriptURL":  func() string { return internal + "password.js?v=" + passwordScriptVersion },
 	"paneScriptURL":      func() string { return internal + "pane.js?v=" + paneScriptVersion },
+	"styleURL":           func() string { return internal + "app.css?v=" + appStyleVersion },
 	"iconURL":            func() string { return internal + "icon.png?v=" + appIconVersion },
 }).Parse(viewsHTML))
+
+var renderBufPool = sync.Pool{
+	New: func() any {
+		return new(bytes.Buffer)
+	},
+}
 
 func render(w http.ResponseWriter, name string, value page) {
 	renderStatus(w, name, value, 0)
 }
 
 func renderStatus(w http.ResponseWriter, name string, value page, status int) {
+	buf := renderBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 256<<10 {
+			buf.Reset()
+			renderBufPool.Put(buf)
+		}
+	}()
+	if err := views.ExecuteTemplate(buf, name, value); err != nil {
+		log.Printf("render %s: %v", name, err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Same-origin form submissions must retain their Origin header.
 	w.Header().Set("Referrer-Policy", "same-origin")
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	if status != 0 {
 		w.WriteHeader(status)
 	}
-	if err := views.ExecuteTemplate(w, name, value); err != nil {
-		log.Printf("render %s: %v", name, err)
-	}
+	_, _ = w.Write(buf.Bytes())
 }
 
-// savePipeline runs under a.mu after the admin session and CSRF checks.
+// savePipeline runs under a.saveMu (with a.mu unlocked) after the admin session and CSRF checks.
 func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	config := pipelineSettings{
 		Repo:        strings.TrimSpace(r.PostForm.Get("repo")),
@@ -459,8 +511,12 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	if config.Ref == "" {
 		config.Ref = "main"
 	}
-	if config.Token == "" && a.build != nil && strings.EqualFold(config.Repo, a.build.repo) {
-		config.Token = a.build.token
+	a.mu.RLock()
+	currentBuild := a.build
+	data := a.data
+	a.mu.RUnlock()
+	if config.Token == "" && currentBuild != nil && strings.EqualFold(config.Repo, currentBuild.repo) {
+		config.Token = currentBuild.token
 	}
 	if !repoPattern.MatchString(config.Repo) || config.Token == "" || len(config.Token) > 512 ||
 		len(config.Ref) > 255 || strings.ContainsAny(config.Token, " \t\r\n") ||
@@ -468,17 +524,19 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请填写有效的 GitHub 仓库、构建分支和令牌。更换仓库时需要重新填写令牌。", http.StatusBadRequest)
 		return
 	}
-	data := a.data
 	if !validAccelerator(config.Accelerator) {
 		http.Error(w, "GitHub 加速链接必须是 HTTPS 地址，并包含一个 {url}。", http.StatusBadRequest)
 		return
 	}
 	data.Pipeline = &config
-	if err := a.save(data); err != nil {
+	if err := a.commitState(data); err != nil {
 		log.Printf("save pipeline settings: %v", err)
 		http.Error(w, "无法保存流水线设置", http.StatusInternalServerError)
 		return
 	}
-	a.build = configuredBuildService(data.Pipeline)
+	nextBuild := configuredBuildService(data.Pipeline)
+	a.mu.Lock()
+	a.build = nextBuild
+	a.mu.Unlock()
 	http.Redirect(w, r, "/#pipeline", http.StatusSeeOther)
 }

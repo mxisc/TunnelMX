@@ -92,22 +92,26 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	a.mu.RLock()
 	data := a.data
+	a.mu.RUnlock()
 	data.Update = &cfg
-	if err := a.save(data); err != nil {
+	if err := a.commitState(data); err != nil {
 		log.Printf("save update settings: %v", err)
 		http.Error(w, "无法保存热更新设置", http.StatusInternalServerError)
 		return
 	}
+	a.mu.Lock()
 	a.updateState = updateCache{}
+	a.mu.Unlock()
 	http.Redirect(w, r, "/?update=saved#hot-update", http.StatusSeeOther)
 }
 
 func (a *app) checkUpdateManifest(ctx context.Context) (updateManifest, error) {
-	a.mu.Lock()
+	a.mu.RLock()
 	cfg := a.effectiveUpdateSettings()
 	client := a.updateClient
-	a.mu.Unlock()
+	a.mu.RUnlock()
 
 	if cfg.ManifestURL == "" {
 		return updateManifest{}, errors.New("尚未配置更新清单地址")
@@ -148,11 +152,11 @@ func (a *app) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.Header.Get("X-Lanrelay-Device")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	a.mu.Lock()
+	a.mu.RLock()
 	current, exists := a.data.Devices[id]
 	cfg := a.effectiveUpdateSettings()
 	cache := a.updateState
-	a.mu.Unlock()
+	a.mu.RUnlock()
 
 	if !ok || !exists || current.Review != "" || subtle.ConstantTimeCompare([]byte(current.Hash), []byte(digest(token))) != 1 {
 		http.Error(w, "设备凭据无效", http.StatusUnauthorized)
@@ -217,12 +221,12 @@ func (a *app) pushDeviceUpdate(ctx context.Context, deviceID string) error {
 }
 
 func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, sessionID string) {
-	a.mu.Lock()
+	a.mu.RLock()
 	validSession := a.valid(sessionID, "admin", false)
 	cfg := a.effectiveUpdateSettings()
 	client := a.updateClient
 	restartFn := a.restartFn
-	a.mu.Unlock()
+	a.mu.RUnlock()
 	if !validSession {
 		http.Error(w, "会话已失效", http.StatusForbidden)
 		return

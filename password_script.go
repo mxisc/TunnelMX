@@ -2,31 +2,14 @@ package main
 
 import "net/http"
 
-var passwordScriptVersion = digest(passwordScript)[:12]
+var (
+	passwordScriptVersion = digest(passwordScript)[:12]
+	passwordScriptBytes   = []byte(passwordScript)
+	passwordScriptGzip    = gzipBytes(passwordScriptBytes)
+)
 
 func servePasswordScript(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	etag := `"` + passwordScriptVersion + `"`
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("ETag", etag)
-	if r.URL.Query().Get("v") == passwordScriptVersion {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
-	}
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write([]byte(passwordScript))
+	serveStaticAsset(w, r, "text/javascript; charset=utf-8", passwordScriptVersion, passwordScriptBytes, passwordScriptGzip)
 }
 
 const passwordScript = `

@@ -332,10 +332,39 @@ func exchangeTarget(stream net.Conn, address string) error {
 	return nil
 }
 
+var (
+	streamCopyPool = sync.Pool{
+		New: func() any {
+			buf := make([]byte, 32<<10)
+			return &buf
+		},
+	}
+	headerReaderPool = sync.Pool{
+		New: func() any {
+			return bufio.NewReaderSize(nil, 128)
+		},
+	}
+)
+
+type writerOnly struct {
+	io.Writer
+}
+
+func copyPooled(dst io.Writer, src io.Reader) (int64, error) {
+	bufPtr := streamCopyPool.Get().(*[]byte)
+	defer streamCopyPool.Put(bufPtr)
+	return io.CopyBuffer(writerOnly{dst}, src, *bufPtr)
+}
+
 func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 	defer stream.Close()
 	_ = stream.SetReadDeadline(time.Now().Add(7 * time.Second))
-	reader := bufio.NewReaderSize(stream, 128)
+	reader := headerReaderPool.Get().(*bufio.Reader)
+	reader.Reset(stream)
+	defer func() {
+		reader.Reset(nil)
+		headerReaderPool.Put(reader)
+	}()
 	line, err := reader.ReadSlice('\n')
 	if err != nil {
 		return
@@ -370,7 +399,13 @@ func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 	}
 	stop := make(chan struct{})
 	go func() {
-		_, copyErr := io.Copy(target, reader)
+		var copyErr error
+		if buffered := reader.Buffered(); buffered > 0 {
+			_, copyErr = io.CopyN(writerOnly{target}, reader, int64(buffered))
+		}
+		if copyErr == nil {
+			_, copyErr = copyPooled(target, stream)
+		}
 		if cw, ok := target.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
@@ -379,7 +414,7 @@ func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 		}
 		close(stop)
 	}()
-	_, _ = io.Copy(stream, target)
+	_, _ = copyPooled(stream, target)
 	_ = stream.SetReadDeadline(time.Now())
 	_ = target.Close()
 	<-stop

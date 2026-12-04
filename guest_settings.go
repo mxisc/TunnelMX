@@ -5,12 +5,15 @@ import (
 	"maps"
 	"net/http"
 	"strings"
+	"time"
 	"unicode"
 )
 
-// updateGuestSettings runs under a.mu after the admin session and CSRF checks.
+// updateGuestSettings runs under a.saveMu (with a.mu unlocked) after the admin session and CSRF checks.
 func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
+	a.mu.RLock()
 	data := a.data
+	a.mu.RUnlock()
 	revokePassword := false
 	var revokeProvider string
 	var revokeGuest string
@@ -80,11 +83,14 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.save(data); err != nil {
+	if err := a.commitState(data); err != nil {
 		log.Printf("save guest authentication settings: %v", err)
 		http.Error(w, "无法保存访客认证设置", http.StatusInternalServerError)
 		return
 	}
+	var next state
+	revoked := false
+	a.mu.Lock()
 	if revokeProvider != "" {
 		for flowID, flow := range a.socialFlows {
 			if flow.Provider == revokeProvider {
@@ -92,7 +98,6 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	revoked := false
 	for id, value := range a.tickets {
 		if value.Scope == "admin" {
 			continue
@@ -110,7 +115,14 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if revoked {
-		a.persistSessionsLocked()
+		next = a.data
+		next.Sessions = a.snapshotSessionsLocked(time.Now())
+	}
+	a.mu.Unlock()
+	if revoked {
+		if err := a.commitState(next); err != nil {
+			log.Printf("persist sessions: %v", err)
+		}
 	}
 	http.Redirect(w, r, "/#guest-auth", http.StatusSeeOther)
 }

@@ -184,10 +184,10 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 		http.Error(w, "请稍后重试", http.StatusTooManyRequests)
 		return
 	}
-	a.mu.Lock()
+	a.mu.RLock()
 	adminHash, viewerHash := a.data.AdminHash, a.data.ViewerHash
 	signedIn := a.valid(sessionID, "admin", false)
-	a.mu.Unlock()
+	a.mu.RUnlock()
 	if !signedIn {
 		http.Error(w, "当前管理员密码不正确或会话已失效", http.StatusUnauthorized)
 		return
@@ -207,29 +207,33 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	}
 	hash := hashPassword(replacementDigest)
 
-	a.mu.Lock()
-	if !a.valid(sessionID, "admin", false) || adminHash != a.data.AdminHash || viewerHash != a.data.ViewerHash {
-		a.mu.Unlock()
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	a.mu.RLock()
+	validSession := a.valid(sessionID, "admin", false) && adminHash == a.data.AdminHash && viewerHash == a.data.ViewerHash
+	data := a.data
+	a.mu.RUnlock()
+	if !validSession {
 		http.Error(w, "密码已变更，请重新登录", http.StatusConflict)
 		return
 	}
-	data := a.data
 	data.Sessions = nil
 	if target == "admin" {
 		data.AdminHash = hash
 	} else {
 		data.ViewerHash = hash
 	}
-	if err := a.save(data); err != nil {
-		a.mu.Unlock()
+	if err := a.writeStateFile(data); err != nil {
 		log.Printf("save replacement password: %v", err)
 		http.Error(w, "无法保存密码", http.StatusInternalServerError)
 		return
 	}
+	a.mu.Lock()
+	a.data = data
 	clear(a.tickets)
 	clear(a.authChallenges)
-	id := a.issue("admin", loginLifetime)
 	a.mu.Unlock()
+	id := a.issueSession("admin", loginLifetime, "")
 	setSession(w, id)
 	http.Redirect(w, r, "/?password="+target+"#password", http.StatusSeeOther)
 }

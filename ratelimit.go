@@ -3,6 +3,8 @@ package main
 import (
 	"net"
 	"net/http"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -30,13 +32,45 @@ func newRateLimiter(limit int, window time.Duration) *rateLimiter {
 
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
+	if err != nil || host == "" {
+		host = r.RemoteAddr
 	}
-	if r.RemoteAddr != "" {
-		return r.RemoteAddr
+	peer, err := netip.ParseAddr(strings.TrimSpace(host))
+	if err != nil {
+		if host != "" {
+			return host
+		}
+		return "unknown"
 	}
-	return "unknown"
+	peer = peer.Unmap()
+	if peer.IsLoopback() {
+		if realIP := strings.TrimSpace(r.Header.Get("X-Real-IP")); realIP != "" {
+			if addr, err := netip.ParseAddr(realIP); err == nil {
+				return addr.Unmap().String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			var fallback string
+			for i := len(parts) - 1; i >= 0; i-- {
+				addr, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
+				if err != nil {
+					continue
+				}
+				addr = addr.Unmap()
+				if fallback == "" {
+					fallback = addr.String()
+				}
+				if !addr.IsLoopback() {
+					return addr.String()
+				}
+			}
+			if fallback != "" {
+				return fallback
+			}
+		}
+	}
+	return peer.String()
 }
 
 func (l *rateLimiter) allow(r *http.Request) bool {

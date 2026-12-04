@@ -43,36 +43,53 @@ func (a *app) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hash := digest(token)
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.mu.RLock()
 	entry, exists := a.data.Devices[id]
-	if exists {
-		if subtle.ConstantTimeCompare([]byte(entry.Hash), []byte(hash)) != 1 || entry.Review == "rejected" {
-			http.Error(w, "device rejected", http.StatusForbidden)
-			return
-		}
-		if entry.Review == "" {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-	} else {
+	a.mu.RUnlock()
+	if !exists {
+		a.saveMu.Lock()
+		a.mu.RLock()
+		entry, exists = a.data.Devices[id]
+		var data state
 		pending := 0
-		for _, entry := range a.data.Devices {
-			if entry.Review == "pending" {
-				pending++
+		if !exists {
+			for _, item := range a.data.Devices {
+				if item.Review == "pending" {
+					pending++
+				}
+			}
+			if pending < 64 {
+				data = a.data
+				data.Devices = maps.Clone(data.Devices)
+				data.Devices[id] = device{Name: strings.TrimSpace(request.Name), Hash: hash, Review: "pending"}
 			}
 		}
-		if pending >= 64 {
-			http.Error(w, "device review queue is full", http.StatusTooManyRequests)
+		a.mu.RUnlock()
+		if !exists {
+			if pending >= 64 {
+				a.saveMu.Unlock()
+				http.Error(w, "device review queue is full", http.StatusTooManyRequests)
+				return
+			}
+			if err := a.commitState(data); err != nil {
+				a.saveMu.Unlock()
+				http.Error(w, "failed to persist enrollment", http.StatusInternalServerError)
+				return
+			}
+			a.saveMu.Unlock()
+			w.Header().Set("Retry-After", "15")
+			w.WriteHeader(http.StatusAccepted)
 			return
 		}
-		data := a.data
-		data.Devices = maps.Clone(data.Devices)
-		data.Devices[id] = device{Name: strings.TrimSpace(request.Name), Hash: hash, Review: "pending"}
-		if err := a.save(data); err != nil {
-			http.Error(w, "failed to persist enrollment", http.StatusInternalServerError)
-			return
-		}
+		a.saveMu.Unlock()
+	}
+	if subtle.ConstantTimeCompare([]byte(entry.Hash), []byte(hash)) != 1 || entry.Review == "rejected" {
+		http.Error(w, "device rejected", http.StatusForbidden)
+		return
+	}
+	if entry.Review == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	w.Header().Set("Retry-After", "15")
 	w.WriteHeader(http.StatusAccepted)

@@ -2,31 +2,14 @@ package main
 
 import "net/http"
 
-var packageSelectorVersion = digest(packageSelectorScript)[:12]
+var (
+	packageSelectorVersion = digest(packageSelectorScript)[:12]
+	packageSelectorBytes   = []byte(packageSelectorScript)
+	packageSelectorGzip    = gzipBytes(packageSelectorBytes)
+)
 
 func servePackageSelector(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	etag := `"` + packageSelectorVersion + `"`
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("ETag", etag)
-	if r.URL.Query().Get("v") == packageSelectorVersion {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
-	}
-	if r.Header.Get("If-None-Match") == etag {
-		w.WriteHeader(http.StatusNotModified)
-		return
-	}
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write([]byte(packageSelectorScript))
+	serveStaticAsset(w, r, "text/javascript; charset=utf-8", packageSelectorVersion, packageSelectorBytes, packageSelectorGzip)
 }
 
 const packageSelectorScript = pjaxScript + `
@@ -111,13 +94,16 @@ const packageSelectorScript = pjaxScript + `
       let running = false;
       let expired = false;
       let hasActiveJobs = false;
+      let hasStaleJobs = false;
+      const isPackagesPane = () => document.body.dataset.pane === "packages";
 
       function updateActiveJobs() {
         hasActiveJobs = jobs.querySelector("[data-build-pending]") !== null;
+        hasStaleJobs = jobs.querySelector("[data-build-stale]") !== null;
       }
 
       function schedule() {
-        if (!signal.aborted && !expired && !document.hidden && hasActiveJobs) {
+        if (!signal.aborted && !expired && !document.hidden && hasActiveJobs && isPackagesPane()) {
           timer = window.setTimeout(() => refresh(false), 10000);
         }
       }
@@ -187,12 +173,23 @@ const packageSelectorScript = pjaxScript + `
       }, { signal });
       signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
       document.addEventListener("visibilitychange", () => {
-        if (document.hidden) window.clearTimeout(timer);
-        else if (hasActiveJobs) refresh(false);
+        if (document.hidden || !isPackagesPane()) window.clearTimeout(timer);
+        else if (hasStaleJobs || hasActiveJobs) refresh(false);
+      }, { signal });
+      window.addEventListener("hashchange", () => {
+        if (!isPackagesPane()) {
+          window.clearTimeout(timer);
+          return;
+        }
+        if (hasStaleJobs) refresh(false);
+        else if (hasActiveJobs) schedule();
       }, { signal });
 
       updateActiveJobs();
-      schedule();
+      if (isPackagesPane()) {
+        if (hasStaleJobs) refresh(false);
+        else schedule();
+      }
     })();
 
     document.addEventListener("click", async event => {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,6 +58,7 @@ type authChallenge struct {
 type deviceTunnel struct {
 	session          *yamux.Session
 	transport        *http.Transport
+	proxy            *httputil.ReverseProxy
 	version          string
 	platform         string
 	lastUpdateNotice string
@@ -80,8 +83,10 @@ type app struct {
 	build          *buildService
 	updateState    updateCache
 	restartFn      func(string, []string) error
-	mu             sync.Mutex
+	saveMu         sync.Mutex
+	mu             sync.RWMutex
 	data           state
+	routeTargets   map[string]*url.URL
 	file           string
 	admin          string
 	domain         string
@@ -124,6 +129,7 @@ func newApp(path string, data state) *app {
 		updateClient:   newUpdateHTTPClient(),
 		build:          configuredBuildService(data.Pipeline),
 		data:           data,
+		routeTargets:   buildRouteTargets(data.Routes),
 		file:           path,
 		admin:          data.Admin,
 		domain:         data.Domain,
@@ -192,49 +198,98 @@ func writeState(path string, data state) (string, error) {
 	return name, nil
 }
 
-func (a *app) save(data state) error {
+func buildRouteTargets(routes map[string]route) map[string]*url.URL {
+	targets := make(map[string]*url.URL, len(routes))
+	for host, mapping := range routes {
+		if target, err := targetURL(mapping.Target); err == nil {
+			targets[host] = target
+		}
+	}
+	return targets
+}
+
+func (a *app) writeStateFile(data state) error {
+	if a.file == "" {
+		return nil
+	}
 	temp, err := writeState(a.file, data)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(temp)
-	if err := os.Rename(temp, a.file); err != nil {
+	return os.Rename(temp, a.file)
+}
+
+// commitState must be called with a.saveMu held and a.mu unlocked.
+func (a *app) commitState(data state) error {
+	if err := a.writeStateFile(data); err != nil {
 		return err
 	}
+	targets := buildRouteTargets(data.Routes)
+	a.mu.Lock()
 	a.data = data
+	a.routeTargets = targets
+	a.mu.Unlock()
 	return nil
 }
 
-func (a *app) persistSessionsLocked() {
-	if a.file == "" {
-		return
-	}
-	now := time.Now()
-	sessions := make(map[string]ticket)
+func (a *app) snapshotSessionsLocked(now time.Time) map[string]ticket {
+	var sessions map[string]ticket
 	for hash, value := range a.tickets {
 		if !strings.HasPrefix(value.Scope, "grant:") && now.Before(value.Expires) {
+			if sessions == nil {
+				sessions = make(map[string]ticket)
+			}
 			sessions[hash] = value
 		}
 	}
-	data := a.data
-	if len(sessions) == 0 {
-		data.Sessions = nil
-	} else {
-		data.Sessions = sessions
-	}
-	if err := a.save(data); err != nil {
-		log.Printf("persist sessions: %v", err)
-	}
+	return sessions
 }
 
-func (a *app) revokeSessionLocked(id string) {
+// issueSession must be called with a.saveMu held and a.mu unlocked.
+func (a *app) issueSession(scope string, duration time.Duration, guestID string) string {
+	now := time.Now()
+	a.mu.Lock()
+	if len(a.tickets) >= 512 {
+		for key, value := range a.tickets {
+			if !now.Before(value.Expires) {
+				delete(a.tickets, key)
+			}
+		}
+		if len(a.tickets) >= 4096 {
+			a.mu.Unlock()
+			return ""
+		}
+	}
+	id := secret()
+	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
+	data := a.data
+	data.Sessions = a.snapshotSessionsLocked(now)
+	a.mu.Unlock()
+	if err := a.commitState(data); err != nil {
+		log.Printf("persist sessions: %v", err)
+	}
+	return id
+}
+
+// revokeSession must be called with a.saveMu held and a.mu unlocked.
+func (a *app) revokeSession(id string) {
 	if id == "" {
 		return
 	}
 	key := digest(id)
-	if _, ok := a.tickets[key]; ok {
-		delete(a.tickets, key)
-		a.persistSessionsLocked()
+	a.mu.Lock()
+	_, ok := a.tickets[key]
+	if !ok {
+		a.mu.Unlock()
+		return
+	}
+	delete(a.tickets, key)
+	data := a.data
+	data.Sessions = a.snapshotSessionsLocked(time.Now())
+	a.mu.Unlock()
+	if err := a.commitState(data); err != nil {
+		log.Printf("persist sessions: %v", err)
 	}
 }
 
@@ -246,11 +301,7 @@ func (a *app) lookupTicket(id string) (ticket, bool) {
 	return value, ok
 }
 
-func (a *app) issue(scope string, duration time.Duration) string {
-	return a.issueGuest(scope, duration, "")
-}
-
-func (a *app) issueGuest(scope string, duration time.Duration, guestID string) string {
+func (a *app) issueGrantLocked(scope string, duration time.Duration, guestID string) string {
 	now := time.Now()
 	if len(a.tickets) >= 512 {
 		for key, value := range a.tickets {
@@ -264,9 +315,6 @@ func (a *app) issueGuest(scope string, duration time.Duration, guestID string) s
 	}
 	id := secret()
 	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
-	if !strings.HasPrefix(scope, "grant:") {
-		a.persistSessionsLocked()
-	}
 	return id
 }
 

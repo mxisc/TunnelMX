@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -30,7 +31,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if hostname == a.admin {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
 		if strings.HasPrefix(r.URL.Path, internal+"oauth/") {
 			serveBrowserPage(w, r, a.oauth, nil)
 			return
@@ -42,6 +43,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.updateEndpoint(w, r)
 		case internal + "build":
 			serveBrowserPage(w, r, a.buildHTTP, a.panel)
+		case internal + "app.css":
+			serveAppStyle(w, r)
 		case internal + "password.js":
 			servePasswordScript(w, r)
 		case internal + "package-selector.js":
@@ -62,22 +65,33 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.mu.Lock()
-	mapping, exists := a.data.Routes[hostname]
-	if !exists {
-		a.mu.Unlock()
-		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
+	switch r.URL.Path {
+	case internal + "app.css":
+		serveAppStyle(w, r)
+		return
+	case internal + "icon.png":
+		serveAppIcon(w, r)
 		return
 	}
+
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
 		code := r.URL.Query().Get("code")
+		a.saveMu.Lock()
+		defer a.saveMu.Unlock()
+		a.mu.Lock()
+		mapping, exists := a.data.Routes[hostname]
+		if !exists {
+			a.mu.Unlock()
+			writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
+			return
+		}
 		grant, _ := a.lookupTicket(code)
 		valid := a.valid(code, "grant:"+mapping.Revision, true)
+		a.mu.Unlock()
 		var id string
 		if valid {
-			id = a.issueGuest(mapping.Revision, loginLifetime, grant.GuestID)
+			id = a.issueSession(mapping.Revision, loginLifetime, grant.GuestID)
 		}
-		a.mu.Unlock()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if id == "" {
@@ -88,14 +102,23 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, returnPath(r.URL.Query().Get("next")), http.StatusSeeOther)
 		return
 	}
+
+	a.mu.RLock()
+	mapping, exists := a.data.Routes[hostname]
+	if !exists {
+		a.mu.RUnlock()
+		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, internal) {
-		a.mu.Unlock()
+		a.mu.RUnlock()
 		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		return
 	}
 	allowed := a.valid(readSession(r), mapping.Revision, false)
 	tunnel := a.tunnels[mapping.Device]
-	a.mu.Unlock()
+	target := a.routeTargets[hostname]
+	a.mu.RUnlock()
 
 	if !allowed {
 		w.Header().Set("Cache-Control", "no-store")
@@ -111,7 +134,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeBrowserError(w, r, "设备离线", http.StatusServiceUnavailable)
 		return
 	}
-	a.forward(tunnel, mapping, hostWithPort(hostname, r.Host), w, r)
+	a.forward(tunnel, mapping, target, hostWithPort(hostname, r.Host), w, r)
 }
 
 func hostWithPort(host, referenceHost string) string {
@@ -202,7 +225,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectHost := hostWithPort(hostname, r.Host)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://"+redirectHost+"; script-src 'self'; connect-src 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://"+redirectHost+"; script-src 'self'; connect-src 'self'")
 	view := page{
 		Hostname: hostname, GuestPassword: passwordEnabled, GuestMethods: methods, GuestNext: next,
 		LegacyPassword: legacyPassword(viewerHash), AuthSalt: authSalt, AuthNonce: authNonce,
@@ -227,13 +250,36 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upgraded := result
+	if upgraded != "" {
+		a.saveMu.Lock()
+		a.mu.RLock()
+		invalid := a.data.DisableGuestPassword || mapping != a.data.Routes[hostname]
+		changedHash := ""
+		if !invalid && viewerHash != a.data.ViewerHash {
+			changedHash = a.data.ViewerHash
+		}
+		data := a.data
+		a.mu.RUnlock()
+		if invalid {
+			a.saveMu.Unlock()
+			http.Error(w, "访问设置已变更，请重新登录", http.StatusUnauthorized)
+			return
+		}
+		if changedHash == "" {
+			data.ViewerHash = upgraded
+			if err := a.commitState(data); err != nil {
+				log.Printf("migrate viewer password: %v", err)
+			}
+		}
+		a.saveMu.Unlock()
+	}
 	a.mu.Lock()
 	if a.data.DisableGuestPassword || mapping != a.data.Routes[hostname] {
 		a.mu.Unlock()
 		http.Error(w, "访问设置已变更，请重新登录", http.StatusUnauthorized)
 		return
 	}
-	if viewerHash != a.data.ViewerHash {
+	if upgraded == "" && viewerHash != a.data.ViewerHash {
 		latestHash := a.data.ViewerHash
 		nonce, salt := a.issueChallengeLocked("login:viewer", latestHash, loginChallengeLifetime)
 		a.mu.Unlock()
@@ -244,14 +290,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		renderStatus(w, "visit", view, http.StatusUnauthorized)
 		return
 	}
-	if upgraded != "" {
-		data := a.data
-		data.ViewerHash = upgraded
-		if err := a.save(data); err != nil {
-			log.Printf("migrate viewer password: %v", err)
-		}
-	}
-	code := a.issue("grant:"+mapping.Revision, 45*time.Second)
+	code := a.issueGrantLocked("grant:"+mapping.Revision, 45*time.Second, "")
 	a.mu.Unlock()
 	redirectGuest(w, r, hostname, next, code)
 }
@@ -268,9 +307,9 @@ func redirectGuest(w http.ResponseWriter, r *http.Request, hostname, next, code 
 func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("X-Lanrelay-Device")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	a.mu.Lock()
+	a.mu.RLock()
 	current, exists := a.data.Devices[id]
-	a.mu.Unlock()
+	a.mu.RUnlock()
 	if !ok || !exists || current.Review != "" || subtle.ConstantTimeCompare([]byte(current.Hash), []byte(digest(token))) != 1 {
 		http.Error(w, "设备凭据无效", http.StatusUnauthorized)
 		return
@@ -305,6 +344,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		version:   sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
 		platform:  sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
 	}
+	tunnel.proxy = newTunnelProxy(tunnel)
 	defer tunnel.close()
 
 	a.mu.Lock()
@@ -467,18 +507,43 @@ func sanitizeHeaderToken(raw string) string {
 	return s
 }
 
-func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w http.ResponseWriter, r *http.Request) {
-	target, err := targetURL(mapping.Target)
-	if err != nil {
-		writeBrowserError(w, r, "映射目标无效", http.StatusBadGateway)
+type bytesBufferPool struct {
+	pool sync.Pool
+}
+
+func (p *bytesBufferPool) Get() []byte {
+	if v := p.pool.Get(); v != nil {
+		return *v.(*[]byte)
+	}
+	return make([]byte, 32<<10)
+}
+
+func (p *bytesBufferPool) Put(b []byte) {
+	if cap(b) < 32<<10 {
 		return
 	}
-	proxy := &httputil.ReverseProxy{
+	b = b[:cap(b)]
+	p.pool.Put(&b)
+}
+
+var proxyBufferPool = &bytesBufferPool{}
+
+type proxyRouteKey struct{}
+
+type proxyRoute struct {
+	target     *url.URL
+	publicHost string
+}
+
+func newTunnelProxy(tunnel *deviceTunnel) *httputil.ReverseProxy {
+	return &httputil.ReverseProxy{
 		Transport:     tunnel.transport,
 		FlushInterval: 100 * time.Millisecond,
+		BufferPool:    proxyBufferPool,
 		Rewrite: func(req *httputil.ProxyRequest) {
-			req.SetURL(target)
-			req.Out.Header.Set("X-Forwarded-Host", publicHost)
+			info := req.In.Context().Value(proxyRouteKey{}).(proxyRoute)
+			req.SetURL(info.target)
+			req.Out.Header.Set("X-Forwarded-Host", info.publicHost)
 			req.Out.Header.Set("X-Forwarded-Proto", "https")
 			req.Out.Header.Del("Cookie")
 			for _, cookie := range req.In.Cookies() {
@@ -488,6 +553,7 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 			}
 		},
 		ModifyResponse: func(response *http.Response) error {
+			info := response.Request.Context().Value(proxyRouteKey{}).(proxyRoute)
 			response.Header.Set("Cache-Control", privateCacheControl(response.Header.Get("Cache-Control"), isCacheableStaticResponse(response)))
 			cookies := response.Cookies()
 			response.Header.Del("Set-Cookie")
@@ -500,14 +566,15 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 				}
 			}
 			location, err := response.Location()
-			if err == nil && sameTargetHost(location, target) {
-				location.Scheme, location.Host = "https", publicHost
+			if err == nil && sameTargetHost(location, info.target) {
+				location.Scheme, location.Host = "https", info.publicHost
 				response.Header.Set("Location", location.String())
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			log.Printf("proxy %s: %v", publicHost, err)
+			info := r.Context().Value(proxyRouteKey{}).(proxyRoute)
+			log.Printf("proxy %s: %v", info.publicHost, err)
 			status := http.StatusBadGateway
 			if tunnel.session.IsClosed() {
 				status = http.StatusServiceUnavailable
@@ -515,5 +582,21 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 			writeBrowserError(w, r, fmt.Sprintf("转发失败 (%d)", status), status)
 		},
 	}
-	proxy.ServeHTTP(w, r)
+}
+
+func (a *app) forward(tunnel *deviceTunnel, mapping route, target *url.URL, publicHost string, w http.ResponseWriter, r *http.Request) {
+	if target == nil {
+		var err error
+		target, err = targetURL(mapping.Target)
+		if err != nil {
+			writeBrowserError(w, r, "映射目标无效", http.StatusBadGateway)
+			return
+		}
+	}
+	proxy := tunnel.proxy
+	if proxy == nil {
+		proxy = newTunnelProxy(tunnel)
+	}
+	ctx := context.WithValue(r.Context(), proxyRouteKey{}, proxyRoute{target: target, publicHost: publicHost})
+	proxy.ServeHTTP(w, r.WithContext(ctx))
 }

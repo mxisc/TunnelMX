@@ -34,7 +34,7 @@ type buildJob struct {
 type buildRow struct {
 	buildJob
 	Status, RunURL, DownloadURL string
-	Poll                        bool
+	Poll, Stale                 bool
 }
 
 type cachedBuild struct {
@@ -184,7 +184,10 @@ func (b *buildService) jobRun(ctx context.Context, job buildJob) (workflowRun, e
 	return run, err
 }
 
-const buildCacheTTL = 5 * time.Minute
+const (
+	buildCacheTTL        = 5 * time.Minute
+	buildPendingCacheTTL = 8 * time.Second
+)
 
 func (b *buildService) getCached(jobID string) (cachedBuild, bool) {
 	b.mu.Lock()
@@ -201,6 +204,10 @@ func (b *buildService) getCached(jobID string) (cachedBuild, bool) {
 }
 
 func (b *buildService) putCached(jobID string, entry cachedBuild) {
+	b.putCachedTTL(jobID, entry, buildCacheTTL)
+}
+
+func (b *buildService) putCachedTTL(jobID string, entry cachedBuild, ttl time.Duration) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.cache == nil {
@@ -214,7 +221,7 @@ func (b *buildService) putCached(jobID string, entry cachedBuild) {
 			}
 		}
 	}
-	entry.expires = time.Now().Add(buildCacheTTL)
+	entry.expires = time.Now().Add(ttl)
 	b.cache[jobID] = entry
 }
 
@@ -228,6 +235,56 @@ func (b *buildService) formatArtifactLink(runID, artifactID int64) string {
 		link = url.QueryEscape(link)
 	}
 	return prefix + link + suffix
+}
+
+func cachedBuildRows(jobs map[string]buildJob, service *buildService) []buildRow {
+	if len(jobs) == 0 || service == nil {
+		return nil
+	}
+	rows := make([]buildRow, 0, len(jobs))
+	for _, job := range jobs {
+		rows = append(rows, buildRow{buildJob: job})
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Created.After(rows[j].Created) })
+	for i := range rows {
+		row := &rows[i]
+		if row.Repo != service.repo {
+			row.Status = ""
+			continue
+		}
+		if entry, ok := service.getCached(row.ID); ok {
+			row.RunURL = fmt.Sprintf("https://github.com/%s/actions/runs/%d", service.repo, entry.run.ID)
+			if entry.run.Status == "completed" {
+				if entry.run.Conclusion == "success" {
+					if entry.artifactMissing {
+						row.Status = ""
+						continue
+					}
+					if entry.artifactChecked && entry.artifactID > 0 {
+						row.DownloadURL = service.formatArtifactLink(entry.run.ID, entry.artifactID)
+						row.Status = "可下载"
+						continue
+					}
+				} else {
+					row.Status = "构建未成功 · " + entry.run.Conclusion
+					continue
+				}
+			} else if entry.run.Status == "in_progress" {
+				row.Status, row.Poll = "正在打包", true
+				continue
+			} else {
+				row.Status, row.Poll = "已排队", true
+				continue
+			}
+		}
+		if time.Since(row.Created) < 30*time.Second {
+			row.Status = "等待流水线"
+		} else {
+			row.Status = "正在同步"
+		}
+		row.Poll, row.Stale = true, true
+	}
+	return slices.DeleteFunc(rows, func(row buildRow) bool { return row.Status == "" })
 }
 
 func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildService) []buildRow {
@@ -310,8 +367,10 @@ func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildServ
 				service.putCached(row.ID, cachedBuild{run: run})
 			case run.Status == "in_progress":
 				row.Status, row.Poll = "正在打包", true
+				service.putCachedTTL(row.ID, cachedBuild{run: run}, buildPendingCacheTTL)
 			default:
 				row.Status, row.Poll = "已排队", true
+				service.putCachedTTL(row.ID, cachedBuild{run: run}, buildPendingCacheTTL)
 			}
 		}
 
@@ -348,10 +407,10 @@ func buildRows(ctx context.Context, jobs map[string]buildJob, service *buildServ
 
 func (a *app) buildHTTP(w http.ResponseWriter, r *http.Request) {
 	id := readSession(r)
-	a.mu.Lock()
+	a.mu.RLock()
 	allowed := a.valid(id, "admin", false)
 	service := a.build
-	a.mu.Unlock()
+	a.mu.RUnlock()
 	if !allowed {
 		http.Error(w, "请登录", http.StatusUnauthorized)
 		return
@@ -392,8 +451,10 @@ func (a *app) buildHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) createBuild(w http.ResponseWriter, r *http.Request, service *buildService, version, target string) {
 	job := buildJob{ID: secret()[:24], Version: version, Target: target, Repo: service.repo, Created: time.Now().UTC()}
-	a.mu.Lock()
+	a.saveMu.Lock()
+	a.mu.RLock()
 	data := a.data
+	a.mu.RUnlock()
 	data.Builds = maps.Clone(data.Builds)
 	if data.Builds == nil {
 		data.Builds = make(map[string]buildJob)
@@ -403,19 +464,19 @@ func (a *app) createBuild(w http.ResponseWriter, r *http.Request, service *build
 			delete(data.Builds, key)
 		}
 		if time.Since(old.Created) < 10*time.Second {
-			a.mu.Unlock()
+			a.saveMu.Unlock()
 			http.Error(w, "请稍后再发起打包", http.StatusTooManyRequests)
 			return
 		}
 	}
 	if len(data.Builds) >= 30 {
-		a.mu.Unlock()
+		a.saveMu.Unlock()
 		http.Error(w, "最近 7 天的打包任务已达上限", http.StatusTooManyRequests)
 		return
 	}
 	data.Builds[job.ID] = job
-	err := a.save(data)
-	a.mu.Unlock()
+	err := a.commitState(data)
+	a.saveMu.Unlock()
 	if err != nil {
 		http.Error(w, "无法保存打包任务", http.StatusInternalServerError)
 		return
@@ -427,36 +488,40 @@ func (a *app) createBuild(w http.ResponseWriter, r *http.Request, service *build
 		log.Printf("build dispatch %s: %v", job.ID, err)
 		var rejected dispatchRejectedError
 		if errors.As(err, &rejected) {
-			a.mu.Lock()
+			a.saveMu.Lock()
+			a.mu.RLock()
 			rollback := a.data
+			a.mu.RUnlock()
 			rollback.Builds = maps.Clone(rollback.Builds)
 			delete(rollback.Builds, job.ID)
-			if saveErr := a.save(rollback); saveErr != nil {
+			if saveErr := a.commitState(rollback); saveErr != nil {
 				log.Printf("rollback build %s: %v", job.ID, saveErr)
 			}
-			a.mu.Unlock()
+			a.saveMu.Unlock()
 		}
 		http.Error(w, "未能确认流水线已启动。可返回后台检查任务状态。", http.StatusBadGateway)
 		return
 	}
 	if runID > 0 {
-		a.mu.Lock()
+		a.saveMu.Lock()
+		a.mu.RLock()
 		next := a.data
+		a.mu.RUnlock()
 		next.Builds = maps.Clone(next.Builds)
 		job.RunID = runID
 		next.Builds[job.ID] = job
-		if err := a.save(next); err != nil {
+		if err := a.commitState(next); err != nil {
 			log.Printf("save run ID for %s: %v", job.ID, err)
 		}
-		a.mu.Unlock()
+		a.saveMu.Unlock()
 	}
 	http.Redirect(w, r, "/#packages", http.StatusSeeOther)
 }
 
 func (a *app) downloadBuild(w http.ResponseWriter, r *http.Request, service *buildService) {
-	a.mu.Lock()
+	a.mu.RLock()
 	job, ok := a.data.Builds[r.URL.Query().Get("id")]
-	a.mu.Unlock()
+	a.mu.RUnlock()
 	if !ok || job.Repo != service.repo {
 		http.NotFound(w, r)
 		return
