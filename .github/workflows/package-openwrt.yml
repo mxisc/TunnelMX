@@ -24,7 +24,7 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       LANRELAY_PACKAGE_JOB: ${{ inputs.job_id }}
       LANRELAY_PACKAGE_SERVER: ${{ inputs.server_url }}
@@ -64,6 +64,8 @@ jobs:
         run: |
           if [[ "$LANRELAY_PACKAGE_VERSION" == desktop ]]; then
             scripts/package-desktop.sh .package-cache/lanrelay package-output
+          elif [[ "$LANRELAY_PACKAGE_VERSION" == "24.10" ]]; then
+            python3 scripts/package-ipk.py .package-cache/lanrelay package-output
           else
             scripts/package-container.sh .package-cache/lanrelay package-output
           fi

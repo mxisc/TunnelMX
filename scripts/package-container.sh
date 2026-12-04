@@ -29,7 +29,23 @@ docker run --rm --platform linux/amd64 \
   --mount "type=bind,source=$staging/export,target=/export" \
   "ghcr.io/openwrt/sdk:$target-openwrt-$version" sh -ec '
     test -f /recipe/Makefile
-    if [ ! -d scripts ]; then ./setup.sh; fi
+    if [ ! -d scripts ]; then
+      attempt=1
+      while [ "$attempt" -le 3 ]; do
+        if command -v timeout >/dev/null 2>&1; then
+          timeout 300 ./setup.sh && break
+        else
+          ./setup.sh && break
+        fi
+        rm -f ./*.tar.* ./*.tar 2>/dev/null || true
+        if [ "$attempt" -eq 3 ]; then
+          echo "OpenWrt SDK setup failed after 3 attempts" >&2
+          exit 1
+        fi
+        attempt=$((attempt + 1))
+        sleep 5
+      done
+    fi
     mkdir package/lanrelay
     cp -R /recipe/. package/lanrelay/
     make defconfig
