@@ -1,5 +1,42 @@
 package main
 
+import "net/http"
+
+const paneScript = `(() => {
+  if (document.body.dataset.pane) return;
+  const panes = new Set(["devices", "routes", "packages", "pipeline", "hot-update", "guest-auth", "password"]);
+  const id = location.hash.replace(/^#/, "");
+  document.body.dataset.pane = panes.has(id) ? id : "devices";
+})();
+`
+
+var paneScriptVersion = digest(paneScript)[:12]
+
+func servePaneScript(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	etag := `"` + paneScriptVersion + `"`
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("ETag", etag)
+	if r.URL.Query().Get("v") == paneScriptVersion {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = w.Write([]byte(paneScript))
+}
+
 const pjaxScript = `
 (() => {
   const headers = { "Accept": "text/html", "X-TunnelMX-PJAX": "1" };

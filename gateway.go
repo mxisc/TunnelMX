@@ -46,6 +46,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			servePasswordScript(w, r)
 		case internal + "package-selector.js":
 			servePackageSelector(w, r)
+		case internal + "pane.js":
+			servePaneScript(w, r)
 		case internal + "icon.png", "/favicon.ico":
 			serveAppIcon(w, r)
 		case internal + "connect":

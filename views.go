@@ -724,7 +724,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 </div>
 </body></html>{{end}}
 
-{{define "panel"}}{{template "head"}}<body class="app-body">
+{{define "panel"}}{{template "head"}}<body class="app-body"{{if .ErrorSection}} data-pane="{{.ErrorSection}}"{{end}}><script src="{{paneScriptURL}}"></script>
 <div class="shell">
   <aside class="sidebar">
     <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
