@@ -56,11 +56,9 @@ const packageSelectorScript = pjaxScript + `
       const section = error.dataset.panelError ? document.getElementById(error.dataset.panelError) : null;
       if (section) {
         const targetHash = "#" + section.id;
-        if (window.location.pathname !== "/" || window.location.search !== "") {
-          window.history.replaceState(null, "", "/" + window.location.hash);
-        }
-        if (window.location.hash !== targetHash) {
-          window.location.replace("/" + targetHash);
+        document.body.dataset.pane = section.id;
+        if (window.location.pathname !== "/" || window.location.search !== "" || window.location.hash !== targetHash) {
+          window.history.replaceState(null, "", "/" + targetHash);
         }
       }
       error.focus({ preventScroll: true });

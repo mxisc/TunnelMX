@@ -139,10 +139,26 @@ const pjaxScript = `
     return new DOMParser().parseFromString(await response.text(), "text/html");
   }
 
-  function displayPage(page) {
+  function resolvePane(hash, root = document) {
+    const id = (hash || "").replace(/^#/, "");
+    if (id) {
+      const el = root.getElementById(id);
+      if (el?.classList?.contains("pane")) return id;
+    }
+    return "devices";
+  }
+
+  function syncActivePane(hash = location.hash) {
+    if (document.body?.classList?.contains("app-body")) {
+      document.body.dataset.pane = resolvePane(hash, document);
+    }
+  }
+
+  function displayPage(page, targetHash) {
     if (!page?.body) return;
     page.querySelectorAll("script").forEach(script => script.remove());
     document.title = page.title;
+    const nextHash = targetHash !== undefined ? targetHash : location.hash;
 
     const inPlaceSelectors = [".sidebar", ".topbar", ".overview-strip", "#rename-dialog", "#guide-dialog"];
     const canPatchPanel =
@@ -152,6 +168,10 @@ const pjaxScript = `
       Array.from(document.querySelectorAll(".pane[id]")).every(pane => page.getElementById(pane.id));
 
     if (canPatchPanel) {
+      const prevPane = document.body.dataset.pane;
+      const nextPane = resolvePane(nextHash, page);
+      document.body.dataset.pane = nextPane;
+
       const sidebar = document.querySelector(".sidebar");
       const sidebarScroll = sidebar ? sidebar.scrollTop : 0;
       const archiveOpen = Boolean(document.querySelector(".archive-drawer")?.open);
@@ -185,8 +205,16 @@ const pjaxScript = `
           }
         }
       }
+      if (prevPane && prevPane !== nextPane) {
+        const main = document.querySelector(".main");
+        if (main) main.scrollTop = 0;
+        window.scrollTo(0, 0);
+      }
     } else {
       closeDialogs(document.body);
+      if (page.body.classList.contains("app-body")) {
+        page.body.dataset.pane = resolvePane(nextHash, page);
+      }
       document.body.replaceWith(page.body);
       window.scrollTo(0, 0);
     }
@@ -194,36 +222,16 @@ const pjaxScript = `
   }
 
   function applyURL(url, mode) {
-    if (mode === "none") {
-      currentPath = location.pathname + location.search;
-      return () => {};
-    }
-    const previousHash = location.hash;
-    const pathChanged = url.pathname !== location.pathname || url.search !== location.search;
-    const hashChanged = url.hash !== previousHash;
-    if (pathChanged) {
-      history[mode === "push" ? "pushState" : "replaceState"](null, "", url.pathname + url.search + previousHash);
-    }
-    return () => {
-      if (hashChanged) {
-        if (mode === "push" && !pathChanged) {
-          if (url.hash) {
-            location.hash = url.hash;
-          } else {
-            location.hash = "";
-            history.replaceState(null, "", url.pathname + url.search);
-          }
-        } else {
-          location.replace(url.hash || "#");
-          if (!url.hash) {
-            history.replaceState(null, "", url.pathname + url.search);
-          }
-        }
-      } else if (!url.hash && location.href.endsWith("#")) {
-        history.replaceState(null, "", url.pathname + url.search);
+    if (mode !== "none") {
+      const nextURL = url.pathname + url.search + url.hash;
+      const curURL = location.pathname + location.search + location.hash;
+      if (mode === "push" && nextURL !== curURL) {
+        history.pushState(null, "", nextURL);
+      } else if (mode === "replace" && (nextURL !== curURL || location.href.endsWith("#"))) {
+        history.replaceState(null, "", nextURL);
       }
-      currentPath = location.pathname + location.search;
-    };
+    }
+    currentPath = location.pathname + location.search;
   }
 
   async function navigate(destination, options = {}) {
@@ -246,9 +254,8 @@ const pjaxScript = `
       const page = await readPage(response);
       if (controller.signal.aborted) return false;
       if (!page) throw new Error("暂时无法加载页面");
-      const finalizeHash = applyURL(url, mode);
-      displayPage(page);
-      finalizeHash();
+      applyURL(url, mode);
+      displayPage(page, url.hash);
       return false;
     } finally {
       if (loadingPage === controller) loadingPage = null;
@@ -304,7 +311,6 @@ const pjaxScript = `
       if (response.ok || (wasApp && authPage)) {
         displayPage(page);
         if (authPage) {
-          if (location.hash) location.replace("#");
           const cleanPath = wasApp && location.pathname === "/" ? "/" : location.pathname + location.search;
           if (location.hash || (wasApp && location.pathname === "/" && location.search !== "") || location.href.endsWith("#")) {
             history.replaceState(null, "", cleanPath);
@@ -337,12 +343,17 @@ const pjaxScript = `
   window.tunnelMXSubmit = submit;
   window.tunnelMXNavigate = navigate;
 
+  window.addEventListener("hashchange", () => syncActivePane(location.hash));
+
   window.addEventListener("popstate", () => {
+    syncActivePane(location.hash);
     if (location.pathname + location.search === currentPath) return;
     navigate(location.href, { mode: "none" }).catch(error => {
       if (error?.name !== "AbortError") location.reload();
     });
   });
+
+  syncActivePane(location.hash);
 
   window.addEventListener("pageshow", () => {
     submitting = false;

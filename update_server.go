@@ -272,6 +272,10 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			}(id)
 		}
 		wg.Wait()
+		if r.PostForm.Get("section") == "devices" {
+			http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
+			return
+		}
 		http.Redirect(w, r, "/?update=pushed#hot-update", http.StatusSeeOther)
 
 	case "update-server":

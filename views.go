@@ -129,24 +129,38 @@ svg{display:block;width:16px;height:16px;flex:none}
   border-radius:999px;background:rgba(255,255,255,.09);color:#cbd5e1;font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
 .nav-pill.amber{background:rgba(245,158,11,.2);color:#fcd34d}
 .nav-dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.2)}
-body:not(:has(.pane:target)) .nav a[href="#devices"],
-body:has(#devices:target) .nav a[href="#devices"],
-body:has(#routes:target) .nav a[href="#routes"],
-body:has(#packages:target) .nav a[href="#packages"],
-body:has(#pipeline:target) .nav a[href="#pipeline"],
-body:has(#hot-update:target) .nav a[href="#hot-update"],
-body:has(#guest-auth:target) .nav a[href="#guest-auth"],
-body:has(#password:target) .nav a[href="#password"]{
+body[data-pane="devices"] .nav a[href="#devices"],
+body[data-pane="routes"] .nav a[href="#routes"],
+body[data-pane="packages"] .nav a[href="#packages"],
+body[data-pane="pipeline"] .nav a[href="#pipeline"],
+body[data-pane="hot-update"] .nav a[href="#hot-update"],
+body[data-pane="guest-auth"] .nav a[href="#guest-auth"],
+body[data-pane="password"] .nav a[href="#password"],
+body:not([data-pane]):not(:has(.pane:target)) .nav a[href="#devices"],
+body:not([data-pane]):has(#devices:target) .nav a[href="#devices"],
+body:not([data-pane]):has(#routes:target) .nav a[href="#routes"],
+body:not([data-pane]):has(#packages:target) .nav a[href="#packages"],
+body:not([data-pane]):has(#pipeline:target) .nav a[href="#pipeline"],
+body:not([data-pane]):has(#hot-update:target) .nav a[href="#hot-update"],
+body:not([data-pane]):has(#guest-auth:target) .nav a[href="#guest-auth"],
+body:not([data-pane]):has(#password:target) .nav a[href="#password"]{
   background:linear-gradient(90deg,rgba(99,102,241,.28),rgba(99,102,241,.08));
   color:#fff;box-shadow:inset 0 0 0 1px rgba(129,140,248,.32)}
-body:not(:has(.pane:target)) .nav a[href="#devices"] svg,
-body:has(#devices:target) .nav a[href="#devices"] svg,
-body:has(#routes:target) .nav a[href="#routes"] svg,
-body:has(#packages:target) .nav a[href="#packages"] svg,
-body:has(#pipeline:target) .nav a[href="#pipeline"] svg,
-body:has(#hot-update:target) .nav a[href="#hot-update"] svg,
-body:has(#guest-auth:target) .nav a[href="#guest-auth"] svg,
-body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
+body[data-pane="devices"] .nav a[href="#devices"] svg,
+body[data-pane="routes"] .nav a[href="#routes"] svg,
+body[data-pane="packages"] .nav a[href="#packages"] svg,
+body[data-pane="pipeline"] .nav a[href="#pipeline"] svg,
+body[data-pane="hot-update"] .nav a[href="#hot-update"] svg,
+body[data-pane="guest-auth"] .nav a[href="#guest-auth"] svg,
+body[data-pane="password"] .nav a[href="#password"] svg,
+body:not([data-pane]):not(:has(.pane:target)) .nav a[href="#devices"] svg,
+body:not([data-pane]):has(#devices:target) .nav a[href="#devices"] svg,
+body:not([data-pane]):has(#routes:target) .nav a[href="#routes"] svg,
+body:not([data-pane]):has(#packages:target) .nav a[href="#packages"] svg,
+body:not([data-pane]):has(#pipeline:target) .nav a[href="#pipeline"] svg,
+body:not([data-pane]):has(#hot-update:target) .nav a[href="#hot-update"] svg,
+body:not([data-pane]):has(#guest-auth:target) .nav a[href="#guest-auth"] svg,
+body:not([data-pane]):has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 .side-foot{margin-top:auto;padding:13px 14px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.04)}
 .side-foot-k{display:block;font-size:10.5px;font-weight:650;letter-spacing:.1em;color:#64748b;text-transform:uppercase}
 .side-foot code{display:block;margin-top:4px;font-size:12px;line-height:1.45;color:#c7d2fe;overflow-wrap:anywhere}
@@ -168,13 +182,21 @@ body:has(#password:target) .nav a[href="#password"] svg{opacity:1;color:#a5b4fc}
 /* ---------- stats ---------- */
 .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .stats.overview-strip{display:none}
-body:not(:has(.pane:target)) .stats.overview-strip,
-body:has(#devices:target) .stats.overview-strip{display:grid}
+body[data-pane="devices"] .stats.overview-strip,
+body:not([data-pane]):not(:has(.pane:target)) .stats.overview-strip,
+body:not([data-pane]):has(#devices:target) .stats.overview-strip{display:grid}
 
 /* ---------- paged panes ---------- */
 .pane{display:none;flex:1;flex-direction:column;gap:18px;min-height:0}
-body:not(:has(.pane:target)) #devices,
-.pane:target{display:flex;animation:pane-in .16s ease}
+body[data-pane="devices"] #devices,
+body[data-pane="routes"] #routes,
+body[data-pane="packages"] #packages,
+body[data-pane="pipeline"] #pipeline,
+body[data-pane="hot-update"] #hot-update,
+body[data-pane="guest-auth"] #guest-auth,
+body[data-pane="password"] #password,
+body:not([data-pane]):not(:has(.pane:target)) #devices,
+body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .pane-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,.6fr);gap:18px;flex:1;align-items:stretch}
 .pane-grid.builder{grid-template-columns:minmax(320px,380px) minmax(0,1fr)}
 .pane-grid.even{grid-template-columns:minmax(0,1.1fr) minmax(340px,.9fr)}
@@ -746,7 +768,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
             <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2><p class="card-title-sub">共 {{.Approved}} 台已批准 · {{.Online}} 台在线 · {{.Pending}} 台待审核</p></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
-              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
+              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="devices"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
               <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
               <a class="btn secondary sm" href="/#devices" data-pjax>{{template "i-refresh"}}刷新状态</a>
             </div>
