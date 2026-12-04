@@ -6,10 +6,12 @@ import (
 	"crypto/tls"
 	"fmt"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -200,6 +202,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	view := page{
 		Hostname: hostname, GuestPassword: passwordEnabled, GuestMethods: methods, GuestNext: next,
 		LegacyPassword: legacyPassword(viewerHash), AuthSalt: authSalt, AuthNonce: authNonce,
+		PreconnectOrigin: "https://" + redirectHost,
 	}
 	if r.Method == http.MethodGet {
 		render(w, "visit", view)
@@ -280,11 +283,13 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport := &http.Transport{
-		MaxIdleConns:          64,
-		MaxIdleConnsPerHost:   32,
-		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   64,
+		IdleConnTimeout:       180 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
+		WriteBufferSize:       64 << 10,
+		ReadBufferSize:        64 << 10,
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true},
 		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 			return openTarget(ctx, session, address)
@@ -320,8 +325,55 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	log.Printf("device %s disconnected", id)
 }
 
-func privateCacheControl(header string) string {
+func isCacheableStaticResponse(res *http.Response) bool {
+	if res == nil || res.StatusCode != http.StatusOK || res.Request == nil {
+		return false
+	}
+	if res.Request.Method != http.MethodGet && res.Request.Method != http.MethodHead {
+		return false
+	}
+	if len(res.Header.Values("Set-Cookie")) > 0 {
+		return false
+	}
+	if res.Header.Get("ETag") == "" && res.Header.Get("Last-Modified") == "" {
+		return false
+	}
+	if strings.Contains(strings.ToLower(res.Header.Get("Pragma")), "no-cache") {
+		return false
+	}
+	if exp := strings.TrimSpace(res.Header.Get("Expires")); exp == "0" || exp == "-1" {
+		return false
+	}
+	mediaType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
+	if err != nil {
+		return false
+	}
+	switch {
+	case mediaType == "text/css",
+		mediaType == "text/javascript",
+		mediaType == "application/javascript",
+		mediaType == "application/x-javascript",
+		mediaType == "application/font-woff",
+		mediaType == "application/font-woff2",
+		mediaType == "application/vnd.ms-fontobject",
+		mediaType == "application/wasm",
+		strings.HasPrefix(mediaType, "image/"),
+		strings.HasPrefix(mediaType, "font/"):
+		return true
+	case mediaType == "application/octet-stream":
+		switch strings.ToLower(path.Ext(res.Request.URL.Path)) {
+		case ".woff", ".woff2", ".ttf", ".otf", ".eot", ".ico", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".wasm":
+			return true
+		}
+	}
+	return false
+}
+
+func privateCacheControl(header string, cacheableStatic bool) string {
 	if strings.TrimSpace(header) == "" {
+		if cacheableStatic {
+			return "private, max-age=3600"
+		}
 		return "private, no-cache"
 	}
 	var kept []string
@@ -419,7 +471,7 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 	}
 	proxy := &httputil.ReverseProxy{
 		Transport:     tunnel.transport,
-		FlushInterval: -1,
+		FlushInterval: 100 * time.Millisecond,
 		Rewrite: func(req *httputil.ProxyRequest) {
 			req.SetURL(target)
 			req.Out.Header.Set("X-Forwarded-Host", publicHost)
@@ -432,7 +484,7 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, publicHost string, w 
 			}
 		},
 		ModifyResponse: func(response *http.Response) error {
-			response.Header.Set("Cache-Control", privateCacheControl(response.Header.Get("Cache-Control")))
+			response.Header.Set("Cache-Control", privateCacheControl(response.Header.Get("Cache-Control"), isCacheableStaticResponse(response)))
 			cookies := response.Cookies()
 			response.Header.Del("Set-Cookie")
 			for _, cookie := range cookies {

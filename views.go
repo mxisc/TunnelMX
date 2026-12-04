@@ -7,6 +7,7 @@ const viewsHTML = `
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#090d16">
+{{if .}}{{if .PreconnectOrigin}}<link rel="preconnect" href="{{.PreconnectOrigin}}">{{end}}{{end}}
 <title>TunnelMX</title>
 <style>
 :root{
@@ -593,11 +594,11 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </form>
   </div>
 </div>
-<script src="/.lanrelay/package-selector.js" defer></script>
-<script src="/.lanrelay/password.js" defer></script>
+<script src="{{packageSelectorURL}}" defer></script>
+<script src="{{passwordScriptURL}}" defer></script>
 </body></html>{{end}}
 
-{{define "visit"}}{{template "head"}}<body class="auth-body">
+{{define "visit"}}{{template "head" .}}<body class="auth-body">
 <div class="auth-card">
   <aside class="auth-art">
     <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
@@ -628,8 +629,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
       <span class="go">{{template "i-arrow-right"}}</span></a>{{end}}</div>{{end}}
   </div>
 </div>
-<script src="/.lanrelay/package-selector.js" defer></script>
-<script src="/.lanrelay/password.js" defer></script>
+<script src="{{packageSelectorURL}}" defer></script>
+<script src="{{passwordScriptURL}}" defer></script>
 </body></html>{{end}}
 
 {{define "guest-status"}}{{template "head"}}<body class="auth-body">
@@ -686,8 +687,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     </form>
   </div>
 </div>
-<script src="/.lanrelay/package-selector.js" defer></script>
-<script src="/.lanrelay/password.js" defer></script>
+<script src="{{packageSelectorURL}}" defer></script>
+<script src="{{passwordScriptURL}}" defer></script>
 </body></html>{{end}}
 
 {{define "setup-complete"}}{{template "head"}}<body class="auth-body">
@@ -1121,8 +1122,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     <a class="btn primary sm" href="#packages" data-close-dialog>{{template "i-download"}}生成安装包</a>
   </div>
 </dialog>
-<script src="/.lanrelay/package-selector.js" defer></script>
-<script src="/.lanrelay/password.js" defer></script>
+<script src="{{packageSelectorURL}}" defer></script>
+<script src="{{passwordScriptURL}}" defer></script>
 </body></html>{{end}}
 
 {{define "package-jobs"}}

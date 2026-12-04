@@ -46,7 +46,7 @@ type page struct {
 	UpdateServerReady                                  bool
 	Online, Pending, Approved, Rejected                int
 	PendingGuests, EnabledMethods                      int
-	Hostname, CSRF, Domain                             string
+	Hostname, CSRF, Domain, PreconnectOrigin           string
 	Devices                                            []deviceRow
 	Routes                                             []routeRow
 }
@@ -419,10 +419,12 @@ func initial(value string) string {
 }
 
 var views = template.Must(template.New("pages").Funcs(template.FuncMap{
-	"packageTargets": packageTargets,
-	"buildLabel":     buildLabel,
-	"initial":        initial,
-	"hasPrefix":      strings.HasPrefix,
+	"packageTargets":     packageTargets,
+	"buildLabel":         buildLabel,
+	"initial":            initial,
+	"hasPrefix":          strings.HasPrefix,
+	"packageSelectorURL": func() string { return internal + "package-selector.js?v=" + packageSelectorVersion },
+	"passwordScriptURL":  func() string { return internal + "password.js?v=" + passwordScriptVersion },
 }).Parse(viewsHTML))
 
 func render(w http.ResponseWriter, name string, value page) {

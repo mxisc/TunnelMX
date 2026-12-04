@@ -265,7 +265,34 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 	}
 }
 
+type targetStream struct {
+	net.Conn
+	ackMu sync.Mutex
+	acked bool
+}
+
+func (s *targetStream) Read(p []byte) (int, error) {
+	s.ackMu.Lock()
+	if !s.acked {
+		var status [1]byte
+		if _, err := io.ReadFull(s.Conn, status[:]); err != nil {
+			s.ackMu.Unlock()
+			return 0, err
+		}
+		if status[0] != 0 {
+			s.ackMu.Unlock()
+			_ = s.Conn.Close()
+			return 0, errors.New("agent could not connect to the configured private target")
+		}
+		s.acked = true
+	}
+	s.ackMu.Unlock()
+	return s.Conn.Read(p)
+}
+
 // Each stream begins with the destination address and a one-byte dial result.
+// Write the destination header immediately so HTTP/TLS bytes can pipeline in 0-RTT,
+// and consume the one-byte dial status on the first Read.
 func openTarget(ctx context.Context, session *yamux.Session, address string) (net.Conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -275,17 +302,19 @@ func openTarget(ctx context.Context, session *yamux.Session, address string) (ne
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = stream.SetDeadline(time.Now()) })
-	if err := exchangeTarget(stream, address); err != nil {
+	_ = stream.SetWriteDeadline(time.Now().Add(7 * time.Second))
+	_, writeErr := fmt.Fprintln(stream, address)
+	_ = stream.SetWriteDeadline(time.Time{})
+	if writeErr != nil {
 		stop()
 		_ = stream.Close()
-		return nil, err
+		return nil, writeErr
 	}
 	if !stop() || ctx.Err() != nil {
 		_ = stream.Close()
 		return nil, ctx.Err()
 	}
-	_ = stream.SetDeadline(time.Time{})
-	return stream, nil
+	return &targetStream{Conn: stream}, nil
 }
 
 func exchangeTarget(stream net.Conn, address string) error {

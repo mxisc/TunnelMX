@@ -204,5 +204,6 @@ func muxConfig() *yamux.Config {
 	config.KeepAliveInterval = 15 * time.Second
 	config.ConnectionWriteTimeout = 10 * time.Second
 	config.StreamOpenTimeout = 10 * time.Second
+	config.MaxStreamWindowSize = 1 << 20
 	return config
 }
