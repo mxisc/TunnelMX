@@ -25,14 +25,15 @@ type routeRow struct {
 type page struct {
 	PanelError, ErrorSection                           string
 	LegacyPassword                                     bool
-	AuthSalt, AuthNonce                                string
+	AuthSalt, AuthNonce, ViewerAuthNonce               string
 	LoginError                                         string
 	GuestPassword                                      bool
 	GuestMethods                                       []socialOption
 	Guests                                             []guestRow
 	GuestNext, GuestRetry, GuestReference              string
 	SetupAdmin, SetupDomain, SetupError, SetupLoginURL string
-	BuildReady, PasswordUpdated                        bool
+	BuildReady                                         bool
+	PasswordUpdated                                    string
 	BuildRepo, BuildRef, BuildAccelerator              string
 	Builds                                             []buildRow
 	CurrentVersion, CurrentPlatform                    string
@@ -79,14 +80,16 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		a.mu.Lock()
 		changeNonce, changeSalt := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
+		viewerNonce, _ := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
 		view := page{
 			PanelError: failure.message, ErrorSection: failure.section,
 			LegacyPassword:  legacyPassword(adminHash),
 			AuthSalt:        changeSalt,
 			AuthNonce:       changeNonce,
+			ViewerAuthNonce: viewerNonce,
 			CSRF:            digest(id),
 			Domain:          a.domain,
-			PasswordUpdated: r.URL.Query().Get("password") == "updated",
+			PasswordUpdated: r.URL.Query().Get("password"),
 			CurrentVersion:  appVersion,
 			CurrentPlatform: currentPlatformKey(),
 			UpdateNotice:    r.URL.Query().Get("update"),

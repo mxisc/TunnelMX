@@ -1064,42 +1064,63 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
       </section>
 
       <section class="pane" id="password">
-        <div class="pane-grid">
+        <div class="pane-grid even">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改密码</h2><p class="card-title-sub">保存后将使所有旧会话失效，并刷新当前管理员会话</p></div></div>
-              {{if .PasswordUpdated}}<span class="status online" role="status">密码已更新</span>{{end}}
+              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改管理员密码</h2><p class="card-title-sub">用于登录管理后台，保存后刷新当前管理员会话并使其他会话失效</p></div></div>
+              {{if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
             </div>
             <div class="card-body">
-              <form method="post" action="/" class="form stack">
+              <form method="post" action="/" class="form stack" data-password-form="admin">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="password_type" value="admin">
+                <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
                 <div class="form-cols">
-                  <label class="field"><span class="label">密码类型</span><span class="select"><select name="password_type"><option value="admin">管理员密码</option><option value="viewer">访客密码</option></select>{{template "i-chevron"}}</span></label>
-                  <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
-                  <label class="field"><span class="label">新密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                  <label class="field"><span class="label">确认新密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                  <label class="field"><span class="label">新管理员密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                  <label class="field"><span class="label">确认新管理员密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
                 </div>
-                <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存密码</button></div>
+                <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存管理员密码</button></div>
               </form>
             </div>
           </div>
-          <aside class="card pane-card">
+          <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>认证与会话安全</h2><p class="card-title-sub">密码策略与会话生命周期</p></div></div>
+              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>修改访客密码</h2><p class="card-title-sub">用于访客登录映射域名，保存后所有历史访客会话立即失效</p></div></div>
+              <div class="head-tools">
+                {{if eq .PasswordUpdated "viewer"}}<span class="status online" role="status">访客密码已更新</span>{{end}}
+                {{if not .GuestPassword}}<span class="status">密码登录已关闭</span>{{end}}
+              </div>
             </div>
             <div class="card-body">
-              <div class="kv-list">
-                <div class="kv-item"><span>登录校验协议</span><strong>PBKDF2 + 一次性 HMAC</strong></div>
-                <div class="kv-item"><span>密码存储算法</span><strong>PBKDF2-HMAC-SHA256 (600k)</strong></div>
-                <div class="kv-item"><span>登录态有效期</span><strong>3 天（重启持久化）</strong></div>
-              </div>
-              <div class="guide-list">
-                <div class="guide-item"><span class="guide-num">1</span><div><b>不传输明文密码</b>浏览器本地完成摘要与单次挑战签名，中间人或反代无法获取原始密码。</div></div>
-                <div class="guide-item"><span class="guide-num">2</span><div><b>自动吊销旧会话</b>修改管理员或访客密码后，所有历史浏览器会话与待兑换授权码会立即失效。</div></div>
-              </div>
+              <form method="post" action="/" class="form stack" data-password-form="viewer">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="password_type" value="viewer">
+                <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.ViewerAuthNonce}}"{{end}} autocomplete="current-password" required></label>
+                <div class="form-cols">
+                  <label class="field"><span class="label">新访客密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                  <label class="field"><span class="label">确认新访客密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                </div>
+                <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存访客密码</button></div>
+              </form>
             </div>
-          </aside>
+          </div>
         </div>
+        <aside class="card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>认证与会话安全</h2><p class="card-title-sub">密码策略与会话生命周期</p></div></div>
+          </div>
+          <div class="card-body">
+            <div class="kv-list">
+              <div class="kv-item"><span>登录校验协议</span><strong>PBKDF2 + 一次性 HMAC</strong></div>
+              <div class="kv-item"><span>密码存储算法</span><strong>PBKDF2-HMAC-SHA256 (600k)</strong></div>
+              <div class="kv-item"><span>登录态有效期</span><strong>3 天（重启持久化）</strong></div>
+            </div>
+            <div class="guide-list">
+              <div class="guide-item"><span class="guide-num">1</span><div><b>不传输明文密码</b>浏览器本地完成摘要与单次挑战签名，中间人或反代无法获取原始密码。</div></div>
+              <div class="guide-item"><span class="guide-num">2</span><div><b>自动吊销旧会话</b>修改管理员或访客密码后，所有历史浏览器会话与待兑换授权码会立即失效。</div></div>
+            </div>
+          </div>
+        </aside>
       </section>
     </main>
   </div>

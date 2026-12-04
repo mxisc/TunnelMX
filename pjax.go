@@ -320,8 +320,9 @@ const pjaxScript = `
         return;
       }
       const errorText = extractError(page);
+      const freshScope = (form.dataset.passwordForm && page.querySelector('[data-password-form="' + form.dataset.passwordForm + '"]')) || page;
       for (const field of form.querySelectorAll("[data-password-name]")) {
-        const fresh = Array.from(page.querySelectorAll("[data-password-name]"))
+        const fresh = Array.from(freshScope.querySelectorAll("[data-password-name]"))
           .find(input => field.dataset.passwordName === input.dataset.passwordName);
         if (!fresh) continue;
         for (const attr of ["data-auth-nonce", "data-auth-salt", "data-legacy-password"]) {
