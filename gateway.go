@@ -30,7 +30,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if hostname == a.admin {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
 		if strings.HasPrefix(r.URL.Path, internal+"oauth/") {
 			serveBrowserPage(w, r, a.oauth, nil)
 			return
@@ -46,6 +46,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			servePasswordScript(w, r)
 		case internal + "package-selector.js":
 			servePackageSelector(w, r)
+		case internal + "icon.png", "/favicon.ico":
+			serveAppIcon(w, r)
 		case internal + "connect":
 			a.connect(w, r)
 		case internal + "visit":
@@ -198,7 +200,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectHost := hostWithPort(hostname, r.Host)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://"+redirectHost+"; script-src 'self'; connect-src 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self' https://"+redirectHost+"; script-src 'self'; connect-src 'self'")
 	view := page{
 		Hostname: hostname, GuestPassword: passwordEnabled, GuestMethods: methods, GuestNext: next,
 		LegacyPassword: legacyPassword(viewerHash), AuthSalt: authSalt, AuthNonce: authNonce,

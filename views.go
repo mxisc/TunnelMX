@@ -8,6 +8,8 @@ const viewsHTML = `
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#090d16">
 {{if .}}{{if .PreconnectOrigin}}<link rel="preconnect" href="{{.PreconnectOrigin}}">{{end}}{{end}}
+<link rel="icon" type="image/png" href="{{iconURL}}">
+<link rel="apple-touch-icon" href="{{iconURL}}">
 <title>TunnelMX</title>
 <style>
 :root{
@@ -94,9 +96,9 @@ svg{display:block;width:16px;height:16px;flex:none}
 /* ---------- brand ---------- */
 .brand{display:flex;align-items:center;gap:11px;min-width:0;color:var(--ink);text-decoration:none}
 .brand:hover{text-decoration:none}
-.logo{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;color:#fff;
-  background:linear-gradient(145deg,#6366f1 0%,#4f46e5 55%,#7c3aed 100%);
-  box-shadow:0 8px 20px -6px rgba(79,70,229,.65),inset 0 1px 0 rgba(255,255,255,.28)}
+.logo{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;overflow:hidden;
+  box-shadow:0 8px 20px -6px rgba(79,70,229,.55)}
+.logo img{display:block;width:100%;height:100%}
 .logo svg{width:20px;height:20px}
 .brand-text{display:grid;line-height:1.18;min-width:0}
 .brand-text strong{font-size:15px;font-weight:700;letter-spacing:-.02em}
@@ -587,7 +589,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 {{define "i-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
 {{define "i-info"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>{{end}}
 
-{{define "brand"}}<span class="logo">{{template "glyph"}}</span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
+{{define "brand"}}<span class="logo"><img src="{{iconURL}}" alt="" width="38" height="38"></span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
 
 {{define "login"}}{{template "head"}}<body class="auth-body">
 <div class="auth-card">

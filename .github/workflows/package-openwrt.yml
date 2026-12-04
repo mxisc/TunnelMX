@@ -44,7 +44,7 @@ jobs:
         id: binary
         with:
           path: .package-cache/lanrelay
-          key: tunnelmx-static-${{ env.LANRELAY_PACKAGE_VERSION }}-${{ steps.target.outputs.os }}-${{ steps.target.outputs.arch }}-${{ steps.target.outputs.arm }}-${{ hashFiles('*.go', 'go.mod', 'go.sum', 'package-targets.tsv', 'certs/mozilla.pem') }}
+          key: tunnelmx-static-${{ env.LANRELAY_PACKAGE_VERSION }}-${{ steps.target.outputs.os }}-${{ steps.target.outputs.arch }}-${{ steps.target.outputs.arm }}-${{ hashFiles('*.go', 'go.mod', 'go.sum', 'package-targets.tsv', 'certs/mozilla.pem', 'packaging/openwrt/files/tunnelmx.png') }}
       - name: Cross-compile Agent when binary is absent
         if: steps.binary.outputs.cache-hit != 'true'
         env:

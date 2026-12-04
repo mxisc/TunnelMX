@@ -92,7 +92,7 @@ func writeBrowserError(w http.ResponseWriter, r *http.Request, message string, s
 		message = "请重新登录"
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	renderStatus(w, "request-error", page{LoginError: message, GuestRetry: "/"}, status)
 }
 

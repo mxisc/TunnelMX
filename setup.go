@@ -63,13 +63,17 @@ func (g *firstRunGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		servePasswordScript(w, r)
 		return
 	}
+	if r.URL.Path == internal+"icon.png" || r.URL.Path == "/favicon.ico" {
+		serveAppIcon(w, r)
+		return
+	}
 	if r.URL.Path != "/" {
 		writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; connect-src 'self'")
 	switch r.Method {
 	case http.MethodGet:
 		render(w, "setup", page{})

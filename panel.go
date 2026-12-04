@@ -425,6 +425,7 @@ var views = template.Must(template.New("pages").Funcs(template.FuncMap{
 	"hasPrefix":          strings.HasPrefix,
 	"packageSelectorURL": func() string { return internal + "package-selector.js?v=" + packageSelectorVersion },
 	"passwordScriptURL":  func() string { return internal + "password.js?v=" + passwordScriptVersion },
+	"iconURL":            func() string { return internal + "icon.png?v=" + appIconVersion },
 }).Parse(viewsHTML))
 
 func render(w http.ResponseWriter, name string, value page) {
