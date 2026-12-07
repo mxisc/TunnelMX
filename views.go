@@ -422,14 +422,9 @@ const viewsHTML = `
                   <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
                 </div>
                 <div class="form-cols">
-                  <label class="field"><span class="label">发布通道</span><span class="select"><select name="channel">
-                    <option value="stable" {{if eq .UpdateChannel "stable"}}selected{{end}}>stable（稳定版）</option>
-                    <option value="beta" {{if eq .UpdateChannel "beta"}}selected{{end}}>beta（测试版）</option>
-                    <option value="canary" {{if eq .UpdateChannel "canary"}}selected{{end}}>canary（每日构建）</option>
-                  </select>{{template "i-chevron"}}</span></label>
                   <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
                   <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://gh-proxy.com/{url}" maxlength="2048"></label>
-                  <label class="field"><span class="label">Ed25519 验证公钥（可选）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="留空默认使用内置公钥，仅自签构建需覆盖" maxlength="128"></label>
+                  <label class="field full"><span class="label">Ed25519 验证公钥（可选）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="留空默认使用内置公钥，仅自签构建需覆盖" maxlength="128"></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
               </form>
@@ -606,7 +601,7 @@ const viewsHTML = `
       <div class="kv-item"><span>当前 Server 版本</span><code>{{.CurrentVersion}}</code></div>
       <div class="kv-item"><span>运行平台</span><code>{{.CurrentPlatform}}</code></div>
       <div class="kv-item"><span>泛域名后缀</span><code>*.{{.Domain}}</code></div>
-      <div class="kv-item"><span>热更新状态</span><strong>{{if .UpdateEnabled}}已启用（{{.UpdateChannel}}）{{else}}未启用{{end}}</strong></div>
+      <div class="kv-item"><span>热更新状态</span><strong>{{if .UpdateEnabled}}已启用{{else}}未启用{{end}}</strong></div>
     </div>
     <div class="guide-list" style="margin-top:0">
       <div class="guide-item"><span class="guide-num">1</span><div><b>生成预置客户端</b>前往「安装包」选择 OpenWrt 或桌面架构，生成带 Server 地址的包。</div></div>

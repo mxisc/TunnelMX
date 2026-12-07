@@ -142,6 +142,7 @@ const appStyle = `:root{
   }
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 body{margin:0;font:14px/1.55 var(--font);color:var(--ink);background:var(--bg);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 h1,h2,h3,p,ul{margin:0}
@@ -428,6 +429,7 @@ body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .form-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .form-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
 .field{display:grid;gap:6px;min-width:0}
+.field.full{grid-column:1 / -1}
 .field > .label{font-size:12px;font-weight:600;color:var(--ink-2)}
 .field.grow{flex:1 1 240px}
 .field.sm{flex:0 1 180px}
@@ -468,7 +470,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .filter-pill:hover{background:var(--surface-hover);color:var(--ink)}
 .filter-pill.is-active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .dev-table{flex:1;display:flex;flex-direction:column}
-.dev-head,.dev-row{display:grid;grid-template-columns:minmax(220px,1.5fr) minmax(150px,.95fr) 110px auto;
+.dev-head,.dev-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 100px 240px;
   align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--border)}
 .dev-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
 .dev-head > :last-child{text-align:right}
