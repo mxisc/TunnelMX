@@ -110,14 +110,10 @@ LANRELAY_PACKAGE_VERSION=25.12 LANRELAY_PACKAGE_TARGET=x86-64 \
 
 [LuCI 本地 APK 上传问题](https://github.com/openwrt/luci/issues/8482)
 
-## 全平台热更新
+## 全平台热更新与三仓隔离架构
 
-支持 Linux、macOS、Windows 与 OpenWrt Agent 及 Server 自身的安全热更新，固定托管于 **GitHub Releases**（无需自建静态服务器）：
+支持 Linux、macOS、Windows 与 OpenWrt Agent 及 Server 自身的安全热更新，源码、发版产物与私有打包流水线相互独立：
 
-1. 在仓库 Secrets 中配置一次 `UPDATE_SIGNING_KEY`（Ed25519 私钥），并在 `version.go` 内置对应公钥。
-2. 推送版本标签即可自动编译全平台二进制并签名发布：
-   ```sh
-   git tag -a v1.0.0 -m "TunnelMX v1.0.0"
-   git push origin v1.0.0
-   ```
-3. GitHub Actions 会自动生成 9 平台二进制与 `signed-manifest.json` 上传至 Release，后台固定指向 `https://github.com/mxisc/TunnelMX/releases/latest/download/signed-manifest.json`。在管理后台 **热更新** 勾选启用即可；Agent 支持按间隔自动检查，也支持在后台点击单设备或全量 **热更新** 经 WSS 隧道即时推送；更新前会自动校验 Ed25519 签名、SHA-256、磁盘空间并执行 `version` 自检，失败时自动保留旧版回滚。
+1. **源码仓（Public：`mxisc/TunnelMX`）**：仅托管开源代码与文档，源码标签发版不会自动触发二进制或安装包发版。
+2. **发版仓（Public：`mxisc/TunnelMX-Releases`）**：保存一次 `UPDATE_SIGNING_KEY`（Ed25519 私钥，对应公钥已内置于 `version.go`），在 Actions 中手动触发 `Release` 工作流即可编译全平台二进制并签名生成 `signed-manifest.json`。管理后台热更新固定指向 `https://github.com/mxisc/TunnelMX-Releases/releases/latest/download/signed-manifest.json`，无需自建静态服务器。
+3. **私有打包仓（Private，例如 `mxisc/TunnelMX-Builder`）**：在管理后台 **流水线设置** 指向独立的私有仓库运行 `package-openwrt.yml`（拉取公开源码仓构建），使包含个人后台地址的定制安装包和构建日志保持私有。

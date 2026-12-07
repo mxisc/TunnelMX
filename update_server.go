@@ -35,11 +35,7 @@ func (a *app) effectiveUpdateSettings() updateSettings {
 			cfg.CheckIntervalMins = 360
 		}
 	}
-	repo := ""
-	if a.data.Pipeline != nil {
-		repo = a.data.Pipeline.Repo
-	}
-	cfg.ManifestURL = githubReleaseManifestURL(repo)
+	cfg.ManifestURL = githubReleaseManifestURL(defaultUpdateRepo)
 	return cfg
 }
 

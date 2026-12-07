@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-const defaultUpdateRepo = "mxisc/TunnelMX"
+const defaultUpdateRepo = "mxisc/TunnelMX-Releases"
 
 var (
 	appVersion   = "v1.0.0"
-	updatePubKey = "H+F8Ak5xFaEZO26ix28/zdRtmrvgoIaa4TkOBjbBT1I="
+	updatePubKey = "bTWbB7E9bRcCYchcV3+7Cw75zj+oe0KBZ30AWo11fnY="
 )
 
 func githubReleaseManifestURL(repo string) string {

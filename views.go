@@ -437,7 +437,7 @@ const viewsHTML = `
           </div>
           <aside class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">固定托管于 GitHub Releases</p></div></div>
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">固定托管于 GitHub Releases (TunnelMX-Releases)</p></div></div>
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>
             </div>
             <div class="card-body">
@@ -453,7 +453,7 @@ const viewsHTML = `
                 {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
                 {{if .UpdateServerReady}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
               </div>
-              <p class="note">无需自建文件服务器：推送 <code>v*</code> 标签到仓库即可自动编译全平台二进制并签名发布到 GitHub Releases。</p>
+              <p class="note">源码与热更新产物理清分离：在 Releases 仓库手动触发发版即可生成全平台二进制与签名清单，无需自建服务器。</p>
             </div>
           </aside>
         </div>
