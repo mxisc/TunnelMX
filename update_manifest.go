@@ -125,18 +125,12 @@ func verifySignedManifest(raw []byte, pubKeyB64 string) (updateManifest, error) 
 	return m, nil
 }
 
-func applyDownloadProxy(rawURL, proxyTemplate string) string {
-	if proxyTemplate == "" {
+func applyDownloadProxy(rawURL, proxyBaseURL string) string {
+	proxyBaseURL = acceleratorBaseURL(proxyBaseURL)
+	if proxyBaseURL == "" || !validAccelerator(proxyBaseURL) {
 		return rawURL
 	}
-	prefix, suffix, ok := strings.Cut(proxyTemplate, "{url}")
-	if !ok {
-		return rawURL
-	}
-	if strings.Contains(prefix, "?") {
-		rawURL = url.QueryEscape(rawURL)
-	}
-	return prefix + rawURL + suffix
+	return proxyBaseURL + "/" + rawURL
 }
 
 func validManifestURL(raw string) bool {

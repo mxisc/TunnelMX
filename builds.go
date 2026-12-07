@@ -77,7 +77,7 @@ func configuredBuildService(settings *pipelineSettings) *buildService {
 	var accelerator string
 	if settings != nil {
 		repo, ref, token = settings.Repo, settings.Ref, settings.Token
-		accelerator = settings.Accelerator
+		accelerator = acceleratorBaseURL(settings.Accelerator)
 	}
 	if !repoPattern.MatchString(repo) || token == "" {
 		return nil
@@ -227,14 +227,7 @@ func (b *buildService) putCachedTTL(jobID string, entry cachedBuild, ttl time.Du
 
 func (b *buildService) formatArtifactLink(runID, artifactID int64) string {
 	link := fmt.Sprintf("https://github.com/%s/actions/runs/%d/artifacts/%d", b.repo, runID, artifactID)
-	prefix, suffix, ok := strings.Cut(b.accelerator, "{url}")
-	if !ok {
-		return link
-	}
-	if strings.Contains(prefix, "?") {
-		link = url.QueryEscape(link)
-	}
-	return prefix + link + suffix
+	return applyDownloadProxy(link, b.accelerator)
 }
 
 func cachedBuildRows(jobs map[string]buildJob, service *buildService) []buildRow {
@@ -539,17 +532,24 @@ func (a *app) downloadBuild(w http.ResponseWriter, r *http.Request, service *bui
 	http.Redirect(w, r, link, http.StatusSeeOther)
 }
 
-func validAccelerator(template string) bool {
-	if template == "" {
+func validAccelerator(baseURL string) bool {
+	if baseURL == "" {
 		return true
 	}
-	if len(template) > 2048 || strings.Count(template, "{url}") != 1 || strings.ContainsAny(template, " \t\r\n") {
+	if len(baseURL) > 2048 || strings.ContainsAny(baseURL, " \t\r\n") {
 		return false
 	}
-	parsed, err := url.Parse(strings.Replace(template, "{url}", "tunnelmx-source-url", 1))
+	parsed, err := url.Parse(baseURL)
 	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil &&
-		parsed.Fragment == "" && !strings.Contains(parsed.Host, "tunnelmx-source-url") &&
-		(strings.Contains(parsed.Path, "tunnelmx-source-url") || strings.Contains(parsed.RawQuery, "tunnelmx-source-url"))
+		parsed.Path == "" && parsed.RawPath == "" && parsed.RawQuery == "" && parsed.Fragment == ""
+}
+
+func normalizeAccelerator(baseURL string) string {
+	return strings.TrimRight(baseURL, "/")
+}
+
+func acceleratorBaseURL(raw string) string {
+	return normalizeAccelerator(strings.TrimSuffix(raw, "/{url}"))
 }
 
 func (b *buildService) artifactID(ctx context.Context, runID int64, job buildJob) (int64, error) {

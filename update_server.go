@@ -64,7 +64,7 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		CheckIntervalMins: interval,
 		Channel:           channel,
 		PublicKey:         strings.TrimSpace(r.PostForm.Get("public_key")),
-		DownloadProxy:     strings.TrimSpace(r.PostForm.Get("download_proxy")),
+		DownloadProxy:     normalizeAccelerator(strings.TrimSpace(r.PostForm.Get("download_proxy"))),
 		AllowServerUpdate: r.PostForm.Get("allow_server_update") == "on",
 	}
 	if cfg.PublicKey != "" {
@@ -74,7 +74,7 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !validAccelerator(cfg.DownloadProxy) {
-		http.Error(w, "下载加速链接必须是 HTTPS 地址，并包含一个 {url}", http.StatusBadRequest)
+		http.Error(w, "下载加速仅支持 HTTPS 域名，例如 https://proxy.example", http.StatusBadRequest)
 		return
 	}
 	if cfg.Enabled {
@@ -163,7 +163,7 @@ func (a *app) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		Channel:           cfg.Channel,
 		ManifestURL:       cfg.ManifestURL,
 		PublicKey:         pubKey,
-		DownloadProxy:     cfg.DownloadProxy,
+		DownloadProxy:     acceleratorBaseURL(cfg.DownloadProxy),
 	}
 	if cfg.Enabled {
 		if len(cache.RawSigned) > 0 && time.Since(cache.CheckedAt) < 5*time.Minute {

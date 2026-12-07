@@ -151,7 +151,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		view.UpdateChannel = uCfg.Channel
 		view.UpdateManifestURL = uCfg.ManifestURL
 		view.UpdatePublicKey = uCfg.PublicKey
-		view.UpdateProxy = uCfg.DownloadProxy
+		view.UpdateProxy = acceleratorBaseURL(uCfg.DownloadProxy)
 		if !uCache.CheckedAt.IsZero() {
 			view.UpdateCheckedAt = uCache.CheckedAt.UTC().Format("2006-01-02 15:04 UTC")
 		}
@@ -506,7 +506,7 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 		Repo:        strings.TrimSpace(r.PostForm.Get("repo")),
 		Ref:         strings.TrimSpace(r.PostForm.Get("ref")),
 		Token:       strings.TrimSpace(r.PostForm.Get("token")),
-		Accelerator: strings.TrimSpace(r.PostForm.Get("accelerator")),
+		Accelerator: normalizeAccelerator(strings.TrimSpace(r.PostForm.Get("accelerator"))),
 	}
 	if config.Ref == "" {
 		config.Ref = "main"
@@ -525,7 +525,7 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAccelerator(config.Accelerator) {
-		http.Error(w, "GitHub 加速链接必须是 HTTPS 地址，并包含一个 {url}。", http.StatusBadRequest)
+		http.Error(w, "GitHub 加速链接仅支持 HTTPS 域名，例如 https://proxy.example。", http.StatusBadRequest)
 		return
 	}
 	data.Pipeline = &config
