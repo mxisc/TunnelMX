@@ -56,13 +56,14 @@ func newUpdateHTTPClient() *http.Client {
 	}
 }
 
-func fetchSignedManifest(ctx context.Context, client *http.Client, manifestURL, pubKey string) (updateManifest, []byte, error) {
+func fetchSignedManifest(ctx context.Context, client *http.Client, manifestURL, pubKey, proxyTemplate string) (updateManifest, []byte, error) {
 	if !validManifestURL(manifestURL) {
 		return updateManifest{}, nil, errors.New("invalid manifest URL")
 	}
+	targetURL := applyDownloadProxy(manifestURL, proxyTemplate)
 	reqCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, manifestURL, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return updateManifest{}, nil, err
 	}

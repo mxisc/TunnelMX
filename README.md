@@ -112,16 +112,12 @@ LANRELAY_PACKAGE_VERSION=25.12 LANRELAY_PACKAGE_TARGET=x86-64 \
 
 ## 全平台热更新
 
-支持 Linux、macOS、Windows 与 OpenWrt Agent 及 Server 自身的安全热更新：
+支持 Linux、macOS、Windows 与 OpenWrt Agent 及 Server 自身的安全热更新，固定托管于 **GitHub Releases**（无需自建静态服务器）：
 
-1. 生成 Ed25519 签名密钥对：
+1. 在仓库 Secrets 中配置一次 `UPDATE_SIGNING_KEY`（Ed25519 私钥），并在 `version.go` 内置对应公钥。
+2. 推送版本标签即可自动编译全平台二进制并签名发布：
    ```sh
-   ./lanrelay keygen
+   git tag -a v1.0.0 -m "TunnelMX v1.0.0"
+   git push origin v1.0.0
    ```
-2. 使用脚本交叉编译全平台二进制并生成签名清单：
-   ```sh
-   LANRELAY_UPDATE_PUBLIC_KEY=<PUBLIC_KEY> \
-   LANRELAY_UPDATE_SIGNING_KEY=<PRIVATE_KEY> \
-   ./scripts/build-release.sh v0.2.0 https://releases.example.com/v0.2.0
-   ```
-3. 将产物与 `signed-manifest.json` 上传至 HTTPS 静态托管或 GitHub Releases，在管理后台 **全平台热更新** 填写清单地址与公钥即可。Agent 支持按间隔自动检查，也支持在后台点击单设备或全量 **热更新** 经 WSS 隧道即时推送；更新前会自动校验 Ed25519 签名、SHA-256、磁盘空间并执行 `version` 自检，失败时自动保留旧版回滚。
+3. GitHub Actions 会自动生成 9 平台二进制与 `signed-manifest.json` 上传至 Release，后台固定指向 `https://github.com/mxisc/TunnelMX/releases/latest/download/signed-manifest.json`。在管理后台 **热更新** 勾选启用即可；Agent 支持按间隔自动检查，也支持在后台点击单设备或全量 **热更新** 经 WSS 隧道即时推送；更新前会自动校验 Ed25519 签名、SHA-256、磁盘空间并执行 `version` 自检，失败时自动保留旧版回滚。

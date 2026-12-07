@@ -422,15 +422,14 @@ const viewsHTML = `
                   <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
                 </div>
                 <div class="form-cols">
-                  <label class="field"><span class="label">更新清单地址（Signed Manifest URL）</span><input type="url" name="manifest_url" value="{{.UpdateManifestURL}}" placeholder="https://example.com/signed-manifest.json" maxlength="2048"></label>
-                  <label class="field"><span class="label">Ed25519 验证公钥（Base64）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="32 字节 Base64 公钥（若二进制已内置则优先使用内置公钥）" maxlength="128"></label>
                   <label class="field"><span class="label">发布通道</span><span class="select"><select name="channel">
                     <option value="stable" {{if eq .UpdateChannel "stable"}}selected{{end}}>stable（稳定版）</option>
                     <option value="beta" {{if eq .UpdateChannel "beta"}}selected{{end}}>beta（测试版）</option>
                     <option value="canary" {{if eq .UpdateChannel "canary"}}selected{{end}}>canary（每日构建）</option>
                   </select>{{template "i-chevron"}}</span></label>
                   <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
-                  <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://proxy.example/{url}" maxlength="2048"></label>
+                  <label class="field"><span class="label">下载加速链接模板（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://gh-proxy.com/{url}" maxlength="2048"></label>
+                  <label class="field"><span class="label">Ed25519 验证公钥（可选）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="留空默认使用内置公钥，仅自签构建需覆盖" maxlength="128"></label>
                 </div>
                 <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
               </form>
@@ -438,12 +437,13 @@ const viewsHTML = `
           </div>
           <aside class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">签名清单校验与实时推送</p></div></div>
-              {{if .UpdateManifestURL}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>{{end}}
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">固定托管于 GitHub Releases</p></div></div>
+              <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>
             </div>
             <div class="card-body">
               <div class="kv-list">
                 <div class="kv-item"><span>当前 Server</span><code>{{.CurrentVersion}} · {{.CurrentPlatform}}</code></div>
+                <div class="kv-item"><span>清单地址</span><code>{{.UpdateManifestURL}}</code></div>
                 <div class="kv-item"><span>最新已验清单</span><strong>{{if .UpdateLatestVersion}}{{.UpdateLatestVersion}}{{else}}尚未检查{{end}}</strong></div>
                 {{if .UpdateCheckedAt}}<div class="kv-item"><span>校验时间</span><code>{{.UpdateCheckedAt}}</code></div>{{end}}
               </div>
@@ -453,7 +453,7 @@ const viewsHTML = `
                 {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
                 {{if .UpdateServerReady}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
               </div>
-              <p class="note">生成密钥与签名清单：<code>lanrelay keygen</code> 生成密钥对，使用 <code>LANRELAY_UPDATE_SIGNING_KEY=... lanrelay sign-manifest -manifest manifest.json -out signed-manifest.json</code> 签名后托管到 HTTPS 地址。</p>
+              <p class="note">无需自建文件服务器：推送 <code>v*</code> 标签到仓库即可自动编译全平台二进制并签名发布到 GitHub Releases。</p>
             </div>
           </aside>
         </div>

@@ -35,6 +35,11 @@ func (a *app) effectiveUpdateSettings() updateSettings {
 			cfg.CheckIntervalMins = 360
 		}
 	}
+	repo := ""
+	if a.data.Pipeline != nil {
+		repo = a.data.Pipeline.Repo
+	}
+	cfg.ManifestURL = githubReleaseManifestURL(repo)
 	return cfg
 }
 
@@ -62,14 +67,9 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		AutoCheck:         r.PostForm.Get("auto_check") == "on",
 		CheckIntervalMins: interval,
 		Channel:           channel,
-		ManifestURL:       strings.TrimSpace(r.PostForm.Get("manifest_url")),
 		PublicKey:         strings.TrimSpace(r.PostForm.Get("public_key")),
 		DownloadProxy:     strings.TrimSpace(r.PostForm.Get("download_proxy")),
 		AllowServerUpdate: r.PostForm.Get("allow_server_update") == "on",
-	}
-	if cfg.ManifestURL != "" && !validManifestURL(cfg.ManifestURL) {
-		http.Error(w, "更新清单地址必须是有效的 HTTPS URL", http.StatusBadRequest)
-		return
 	}
 	if cfg.PublicKey != "" {
 		if _, err := parseEd25519PublicKey(cfg.PublicKey); err != nil {
@@ -82,10 +82,6 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cfg.Enabled {
-		if cfg.ManifestURL == "" {
-			http.Error(w, "启用热更新前请填写更新清单地址", http.StatusBadRequest)
-			return
-		}
 		if _, err := resolveVerifyPublicKey(cfg.PublicKey); err != nil {
 			http.Error(w, "启用热更新前请填写有效的 Ed25519 公钥", http.StatusBadRequest)
 			return
@@ -120,7 +116,7 @@ func (a *app) checkUpdateManifest(ctx context.Context) (updateManifest, error) {
 	if err != nil {
 		return updateManifest{}, err
 	}
-	manifest, raw, err := fetchSignedManifest(ctx, client, cfg.ManifestURL, pubKey)
+	manifest, raw, err := fetchSignedManifest(ctx, client, cfg.ManifestURL, pubKey, cfg.DownloadProxy)
 
 	a.mu.Lock()
 	if err != nil {
@@ -163,13 +159,14 @@ func (a *app) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pubKey, _ := resolveVerifyPublicKey(cfg.PublicKey)
 	resp := updatePolicyResponse{
 		Enabled:           cfg.Enabled,
 		AutoCheck:         cfg.AutoCheck,
 		CheckIntervalMins: cfg.CheckIntervalMins,
 		Channel:           cfg.Channel,
 		ManifestURL:       cfg.ManifestURL,
-		PublicKey:         cfg.PublicKey,
+		PublicKey:         pubKey,
 		DownloadProxy:     cfg.DownloadProxy,
 	}
 	if cfg.Enabled {

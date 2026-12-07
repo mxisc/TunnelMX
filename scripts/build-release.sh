@@ -26,8 +26,10 @@ do
   suffix=
   if [ "$os" = "windows" ]; then suffix=.exe; fi
   file="lanrelay-$key$suffix"
+  tags_flag=
+  if [ "$os" = "linux" ]; then tags_flag="-tags openwrt"; fi
   CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" GOARM=7 GOMIPS=softfloat \
-    go build -trimpath -ldflags="$LDFLAGS" -o "$OUT/$file" .
+    go build $tags_flag -trimpath -ldflags="$LDFLAGS" -o "$OUT/$file" .
 done
 
 python3 - "$VERSION" "$BASE_URL" "$OUT" <<'PY'

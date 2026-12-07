@@ -154,7 +154,7 @@ func runAgentUpdater(ctx context.Context, cancel context.CancelFunc, controlClie
 		if len(policy.SignedManifest) > 0 {
 			manifest, err = verifySignedManifest(policy.SignedManifest, pubKey)
 		} else if policy.ManifestURL != "" {
-			manifest, _, err = fetchSignedManifest(ctx, dlClient, policy.ManifestURL, pubKey)
+			manifest, _, err = fetchSignedManifest(ctx, dlClient, policy.ManifestURL, pubKey, policy.DownloadProxy)
 		} else {
 			return
 		}

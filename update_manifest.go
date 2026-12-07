@@ -129,7 +129,14 @@ func applyDownloadProxy(rawURL, proxyTemplate string) string {
 	if proxyTemplate == "" {
 		return rawURL
 	}
-	return strings.Replace(proxyTemplate, "{url}", url.QueryEscape(rawURL), 1)
+	prefix, suffix, ok := strings.Cut(proxyTemplate, "{url}")
+	if !ok {
+		return rawURL
+	}
+	if strings.Contains(prefix, "?") {
+		rawURL = url.QueryEscape(rawURL)
+	}
+	return prefix + rawURL + suffix
 }
 
 func validManifestURL(raw string) bool {
