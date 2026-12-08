@@ -43,7 +43,7 @@ type page struct {
 	CurrentVersion, CurrentPlatform                    string
 	UpdateEnabled, UpdateAutoCheck, UpdateAllowServer  bool
 	UpdateInterval                                     int
-	UpdateChannel, UpdateManifestURL, UpdatePublicKey  string
+	UpdateChannel, UpdatePublicKey                     string
 	UpdateProxy, UpdateNotice                          string
 	UpdateLatestVersion, UpdateLatestNotes             string
 	UpdateCheckedAt, UpdateLastError                   string
@@ -149,7 +149,6 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		view.UpdateAllowServer = uCfg.AllowServerUpdate
 		view.UpdateInterval = uCfg.CheckIntervalMins
 		view.UpdateChannel = uCfg.Channel
-		view.UpdateManifestURL = uCfg.ManifestURL
 		view.UpdatePublicKey = uCfg.PublicKey
 		view.UpdateProxy = acceleratorBaseURL(uCfg.DownloadProxy)
 		if !uCache.CheckedAt.IsZero() {

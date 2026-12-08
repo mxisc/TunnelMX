@@ -432,13 +432,12 @@ const viewsHTML = `
           </div>
           <aside class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">固定托管于 GitHub Releases (TunnelMX-Releases)</p></div></div>
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">官方签名清单校验与实时推送</p></div></div>
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>
             </div>
             <div class="card-body">
               <div class="kv-list">
                 <div class="kv-item"><span>当前 Server</span><code>{{.CurrentVersion}} · {{.CurrentPlatform}}</code></div>
-                <div class="kv-item"><span>清单地址</span><code>{{.UpdateManifestURL}}</code></div>
                 <div class="kv-item"><span>最新已验清单</span><strong>{{if .UpdateLatestVersion}}{{.UpdateLatestVersion}}{{else}}尚未检查{{end}}</strong></div>
                 {{if .UpdateCheckedAt}}<div class="kv-item"><span>校验时间</span><code>{{.UpdateCheckedAt}}</code></div>{{end}}
               </div>
