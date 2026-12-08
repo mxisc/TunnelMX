@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/yamux"
@@ -82,6 +83,7 @@ type app struct {
 	socialFlows    map[string]socialFlow
 	build          *buildService
 	updateState    updateCache
+	updateChecking atomic.Bool
 	restartFn      func(string, []string) error
 	saveMu         sync.Mutex
 	mu             sync.RWMutex

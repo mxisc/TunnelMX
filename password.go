@@ -235,5 +235,9 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	a.mu.Unlock()
 	id := a.issueSession("admin", loginLifetime, "")
 	setSession(w, id)
-	http.Redirect(w, r, "/?password="+target+"#password", http.StatusSeeOther)
+	section := "system"
+	if target == "viewer" {
+		section = "access"
+	}
+	http.Redirect(w, r, "/?password="+target+"#"+section, http.StatusSeeOther)
 }

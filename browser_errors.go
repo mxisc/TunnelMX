@@ -100,15 +100,18 @@ func panelErrorSection(r *http.Request) string {
 	action := r.PostForm.Get("action")
 	switch {
 	case action == "pipeline-save":
-		return "pipeline"
+		return "packages"
 	case strings.HasPrefix(action, "route-"):
 		return "routes"
 	case strings.HasPrefix(action, "guest-"):
-		return "guest-auth"
+		return "access"
 	case action == "password-change":
-		return "password"
+		if r.PostForm.Get("password_type") == "viewer" {
+			return "access"
+		}
+		return "system"
 	case strings.HasPrefix(action, "update-") && action != "update-push-device":
-		return "hot-update"
+		return "system"
 	case r.URL.Path == internal+"build", action == "build-delete":
 		return "packages"
 	default:

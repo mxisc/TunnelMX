@@ -38,6 +38,7 @@ type firstRunGateway struct {
 func openGateway(path string) (*firstRunGateway, error) {
 	active, err := loadApp(path)
 	if err == nil {
+		active.ensureUpdateCheckAsync()
 		return &firstRunGateway{active: active, path: path}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
@@ -155,6 +156,7 @@ func (g *firstRunGateway) complete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.active = newApp(g.path, data)
+	g.active.ensureUpdateCheckAsync()
 	render(w, "setup-complete", page{Hostname: data.Admin, Domain: data.Domain, SetupLoginURL: setupLoginURL(r.Host, data.Admin)})
 }
 

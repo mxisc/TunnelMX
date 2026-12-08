@@ -4,8 +4,10 @@ import "net/http"
 
 const paneScript = `(() => {
   if (document.body.dataset.pane) return;
-  const panes = new Set(["devices", "routes", "packages", "pipeline", "hot-update", "guest-auth", "password"]);
-  const id = location.hash.replace(/^#/, "");
+  const panes = new Set(["devices", "routes", "packages", "access", "system"]);
+  const aliases = { pipeline: "packages", "guest-auth": "access", "hot-update": "system", password: "system" };
+  const raw = location.hash.replace(/^#/, "");
+  const id = aliases[raw] || raw;
   document.body.dataset.pane = panes.has(id) ? id : "devices";
 })();
 `
@@ -160,7 +162,9 @@ const pjaxScript = `
   }
 
   function resolvePane(hash, root = document) {
-    const id = (hash || "").replace(/^#/, "");
+    const aliases = { pipeline: "packages", "guest-auth": "access", "hot-update": "system", password: "system" };
+    const raw = (hash || "").replace(/^#/, "");
+    const id = aliases[raw] || raw;
     if (id) {
       const el = root.getElementById(id);
       if (el?.classList?.contains("pane")) return id;
@@ -180,7 +184,7 @@ const pjaxScript = `
     document.title = page.title;
     const nextHash = targetHash !== undefined ? targetHash : location.hash;
 
-    const inPlaceSelectors = [".sidebar", ".topbar", ".overview-strip", "#rename-dialog", "#guide-dialog"];
+    const inPlaceSelectors = [".sidebar", ".topbar", ".overview-strip", "#rename-dialog", "#guide-dialog", "#pipeline-dialog"];
     const canPatchPanel =
       document.body.classList.contains("app-body") &&
       page.body.classList.contains("app-body") &&

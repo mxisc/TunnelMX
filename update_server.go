@@ -96,7 +96,28 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.updateState = updateCache{}
 	a.mu.Unlock()
-	http.Redirect(w, r, "/?update=saved#hot-update", http.StatusSeeOther)
+	http.Redirect(w, r, "/?update=saved#system", http.StatusSeeOther)
+}
+
+func (a *app) ensureUpdateCheckAsync() {
+	a.mu.RLock()
+	closing := a.closing
+	checkedAt := a.updateState.CheckedAt
+	a.mu.RUnlock()
+	if closing || (!checkedAt.IsZero() && time.Since(checkedAt) < 30*time.Minute) {
+		return
+	}
+	if !a.updateChecking.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer a.updateChecking.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if _, err := a.checkUpdateManifest(ctx); err != nil {
+			log.Printf("background update manifest check: %v", err)
+		}
+	}()
 }
 
 func (a *app) checkUpdateManifest(ctx context.Context) (updateManifest, error) {
@@ -231,7 +252,11 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 		if _, err := a.checkUpdateManifest(r.Context()); err != nil {
 			log.Printf("check update manifest: %v", err)
 		}
-		http.Redirect(w, r, "/?update=checked#hot-update", http.StatusSeeOther)
+		if r.PostForm.Get("section") == "devices" {
+			http.Redirect(w, r, "/?update=checked#devices", http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/?update=checked#system", http.StatusSeeOther)
 
 	case "update-push-device":
 		if !cfg.Enabled {
@@ -273,7 +298,7 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/?update=pushed#hot-update", http.StatusSeeOther)
+		http.Redirect(w, r, "/?update=pushed#system", http.StatusSeeOther)
 
 	case "update-server":
 		if !cfg.Enabled || !cfg.AllowServerUpdate {
@@ -295,7 +320,7 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			http.Error(w, "Server 热更新失败: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		http.Redirect(w, r, "/?update=server#hot-update", http.StatusSeeOther)
+		http.Redirect(w, r, "/?update=server#system", http.StatusSeeOther)
 		if updated {
 			go func() {
 				time.Sleep(300 * time.Millisecond)

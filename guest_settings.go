@@ -124,5 +124,5 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 			log.Printf("persist sessions: %v", err)
 		}
 	}
-	http.Redirect(w, r, "/#guest-auth", http.StatusSeeOther)
+	http.Redirect(w, r, "/#access", http.StatusSeeOther)
 }

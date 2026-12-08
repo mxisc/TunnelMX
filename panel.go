@@ -49,8 +49,9 @@ type page struct {
 	UpdateCheckedAt, UpdateLastError                   string
 	UpdatePlatforms                                    []string
 	UpdateServerReady                                  bool
+	UpdateAvailable                                    bool
 	Online, Pending, Approved, Rejected                int
-	PendingGuests, EnabledMethods                      int
+	PendingGuests, EnabledMethods, OutdatedDevices     int
 	Hostname, CSRF, Domain, PreconnectOrigin           string
 	Devices                                            []deviceRow
 	Routes                                             []routeRow
@@ -82,6 +83,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
+		a.ensureUpdateCheckAsync()
 		a.mu.Lock()
 		changeNonce, changeSalt := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
 		viewerNonce, _ := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
@@ -158,12 +160,20 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		if uCache.Manifest != nil {
 			view.UpdateLatestVersion = uCache.Manifest.Version
 			view.UpdateLatestNotes = uCache.Manifest.Notes
+			view.UpdateAvailable = view.UpdateLatestVersion != "" && view.UpdateLatestVersion != appVersion
 			for plat := range uCache.Manifest.Artifacts {
 				view.UpdatePlatforms = append(view.UpdatePlatforms, plat)
 			}
 			sort.Strings(view.UpdatePlatforms)
 			_, hasServerArt := uCache.Manifest.Artifacts[currentPlatformKey()]
 			view.UpdateServerReady = uCfg.Enabled && uCfg.AllowServerUpdate && hasServerArt && uCache.Manifest.Version != "" && uCache.Manifest.Version != appVersion
+		}
+		if view.UpdateLatestVersion != "" {
+			for _, d := range view.Devices {
+				if d.Review == "" && d.Online && d.Version != "" && d.Version != view.UpdateLatestVersion {
+					view.OutdatedDevices++
+				}
+			}
 		}
 		view.BuildRef = "main"
 		if service != nil {
@@ -217,7 +227,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			return view.Devices[i].ID < view.Devices[j].ID
 		})
 		sort.Slice(view.Routes, func(i, j int) bool { return view.Routes[i].Hostname < view.Routes[j].Hostname })
-		if failure.section == "pipeline" {
+		if failure.section == "packages" && r.PostForm.Get("action") == "pipeline-save" {
 			view.BuildRepo = r.PostForm.Get("repo")
 			view.BuildRef = r.PostForm.Get("ref")
 			view.BuildAccelerator = r.PostForm.Get("accelerator")
@@ -537,5 +547,5 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.build = nextBuild
 	a.mu.Unlock()
-	http.Redirect(w, r, "/#pipeline", http.StatusSeeOther)
+	http.Redirect(w, r, "/#packages", http.StatusSeeOther)
 }
