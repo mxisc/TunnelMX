@@ -43,7 +43,7 @@ return view.extend({
 			statusEl.style.fontWeight = '600';
 		}
 		if (verEl) verEl.textContent = data.version || '-';
-		if (devEl) devEl.textContent = data.device || _('尚未登记（启动后自动生成）');
+		if (devEl) devEl.textContent = data.device || _('尚未登记');
 		if (srvEl) {
 			srvEl.textContent = '';
 			if (data.server && data.server.indexOf('https://') === 0) {
@@ -76,7 +76,6 @@ return view.extend({
 
 		var root = E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, 'TunnelMX'),
-			E('div', { 'class': 'cbi-map-descr' }, _('内网穿透客户端状态与服务控制。请在控制面板审核此设备并配置域名映射。')),
 			E('div', { 'class': 'cbi-section' }, [
 				E('table', { 'class': 'table' }, [
 					makeRow(_('运行状态'), 'tunnelmx-running'),

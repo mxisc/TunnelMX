@@ -60,7 +60,6 @@ const viewsHTML = `
     <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
     <span class="eyebrow">控制台入口</span>
     <h1>登录管理后台</h1>
-    <p class="auth-desc">输入管理员密码以管理内网设备、域名映射与访客权限。</p>
     <form method="post" action="/" class="form-list">
       <label class="field"><span class="label">管理员密码</span>
         <input id="password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
@@ -140,7 +139,6 @@ const viewsHTML = `
     <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
     <span class="eyebrow">首次部署</span>
     <h1>初始化 Server</h1>
-    <p class="auth-desc">配置管理后台域名、泛域名后缀与初始访问密码。</p>
     {{if .SetupError}}<div class="alert top" role="alert">{{template "i-alert"}}<span>{{.SetupError}}</span></div>{{end}}
     <form method="post" action="/" autocomplete="off" class="form-list">
       <div class="form-cols">
@@ -171,7 +169,6 @@ const viewsHTML = `
 <div class="simple-card">
   <span class="big-icon green">{{template "i-shield"}}</span>
   <h1>初始化完成</h1>
-  <p>控制台已启用，现在可以前往管理后台接入设备并创建域名映射。</p>
   <a class="btn primary" href="{{.SetupLoginURL}}" data-pjax>{{template "i-arrow-right"}}打开管理后台</a>
 </div>
 </body></html>{{end}}
@@ -219,7 +216,7 @@ const viewsHTML = `
       <section class="pane" id="devices">
         <div class="card pane-card">
           <div class="card-head">
-            <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2><p class="card-title-sub">共 {{.Approved}} 台已批准 · {{.Online}} 台在线 · {{.Pending}} 台待审核</p></div></div>
+            <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
               {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="devices"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
@@ -259,10 +256,10 @@ const viewsHTML = `
                 <button type="button" class="icon-btn" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" aria-label="重命名 {{.Name}}" title="重命名">{{template "i-pencil"}}</button>
               </div>
             </div>{{end}}{{end}}
-            <div class="empty" id="device-filter-empty" hidden><span class="empty-icon">{{template "i-search"}}</span><b>没有匹配的设备</b><span>请调整搜索关键词或状态筛选条件。</span></div>
+            <div class="empty" id="device-filter-empty" hidden><span class="empty-icon">{{template "i-search"}}</span><b>没有匹配的设备</b></div>
           </div>
           {{else}}
-          <div class="list"><div class="empty"><span class="empty-icon">{{template "i-devices"}}</span><b>暂无活跃设备</b><span>在软路由、NAS 或电脑安装客户端后，设备会自动出现在此处。</span></div></div>
+          <div class="list"><div class="empty"><span class="empty-icon">{{template "i-devices"}}</span><b>暂无活跃设备</b></div></div>
           {{end}}
           {{if .Rejected}}
           <details class="archive-drawer">
@@ -290,7 +287,7 @@ const viewsHTML = `
         <div class="pane-grid builder">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile green">{{template "i-plus"}}</span><div class="card-title-text"><h2>添加域名映射</h2><p class="card-title-sub">绑定固定 HTTPS 子域名到内网服务</p></div></div>
+              <div class="card-title"><span class="tile green">{{template "i-plus"}}</span><div class="card-title-text"><h2>添加域名映射</h2></div></div>
             </div>
             <div class="card-body">
             {{if .Approved}}
@@ -304,14 +301,11 @@ const viewsHTML = `
             {{else}}
               <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在 <a href="#devices">内网设备</a> 批准至少一台设备，再创建子域名映射。</span></div></div>
             {{end}}
-              <div class="guide-list">
-                <div class="guide-item"><span class="guide-num">!</span><div><b>目标地址限制</b>仅允许私有 IP 或回环地址的 <code>http://</code> / <code>https://</code> 源站（<code>https://</code> 支持内网自签名证书）；保存同名子域名会覆盖旧映射并使旧访客会话失效。</div></div>
-              </div>
             </div>
           </div>
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>已配置映射</h2><p class="card-title-sub">共 {{len .Routes}} 条固定 HTTPS 子域名转发规则</p></div></div>
+              <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>已配置映射</h2></div></div>
             </div>
             <div class="list">
             {{range .Routes}}<div class="row">
@@ -325,7 +319,7 @@ const viewsHTML = `
                 <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
                 <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
               </div></div>
-            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b><span>在左侧填写子域名和内网地址即可创建转发规则。</span></div>{{end}}
+            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b></div>{{end}}
             </div>
           </div>
         </div>
@@ -335,7 +329,7 @@ const viewsHTML = `
         <div class="pane-grid builder">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>生成安装包</h2><p class="card-title-sub">预置当前 Server 地址</p></div></div>
+              <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>生成安装包</h2></div></div>
             </div>
             <div class="card-body">
             {{if .BuildReady}}<form class="form stack" id="package-build-form" method="post" action="/.lanrelay/build">
@@ -351,15 +345,11 @@ const viewsHTML = `
               <button class="btn primary block">{{template "i-plus"}}生成安装包</button>
             </form>
             {{else}}<div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>GitHub Actions 尚未配置</strong><span>请先在 <a href="#pipeline">流水线设置</a> 填写仓库与访问令牌，保存后即可一键生成安装包。</span></div></div>{{end}}
-              <div class="guide-list">
-                <div class="guide-item"><span class="guide-num">1</span><div><b>OpenWrt</b>24.10 生成 <code>.ipk</code>，25.12 生成 <code>.apk</code>，安装后由 <code>procd</code> 自动守护运行。</div></div>
-                <div class="guide-item"><span class="guide-num">2</span><div><b>桌面端与 Linux</b>生成 <code>.zip</code> 压缩包，解压后运行 <code>start.cmd</code> 或 <code>./start.sh</code> 即可登记。</div></div>
-              </div>
             </div>
           </div>
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile amber">{{template "i-download"}}</span><div class="card-title-text"><h2>构建任务</h2><p class="card-title-sub">产物在 GitHub Actions 保留 7 天</p></div></div>
+              <div class="card-title"><span class="tile amber">{{template "i-download"}}</span><div class="card-title-text"><h2>构建任务</h2></div></div>
               <form id="package-refresh-form" method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
             </div>
             <div class="list" id="package-jobs">
@@ -370,36 +360,22 @@ const viewsHTML = `
       </section>
 
       <section class="pane" id="pipeline">
-        <div class="pane-grid">
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-flow"}}</span><div class="card-title-text"><h2>流水线设置</h2><p class="card-title-sub">使用自有 GitHub 仓库的 Actions 工作流构建客户端</p></div></div>
-              {{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}
-            </div>
-            <div class="card-body">
-              <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
-                <div class="form-cols">
-                  <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
-                  <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
-                  <label class="field"><span class="label">GitHub 访问令牌</span><input type="password" name="token" maxlength="512" autocomplete="new-password" {{if .BuildReady}}placeholder="留空保留现有令牌"{{else}}placeholder="需要仓库 Actions 写权限" required{{end}}></label>
-                  <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://gh-proxy.org" maxlength="2048"></label>
-                </div>
-                <div class="form-actions"><button class="btn primary" name="action" value="pipeline-save">保存流水线设置</button></div>
-              </form>
-            </div>
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile slate">{{template "i-flow"}}</span><div class="card-title-text"><h2>流水线设置</h2></div></div>
+            {{if .BuildReady}}<span class="status online">已保存配置</span>{{else}}<span class="status">未配置</span>{{end}}
           </div>
-          <aside class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-box"}}</span><div class="card-title-text"><h2>配置说明</h2><p class="card-title-sub">GitHub Actions 接入要求</p></div></div>
-            </div>
-            <div class="card-body">
-              <div class="guide-list" style="margin-top:0">
-                <div class="guide-item"><span class="guide-num">1</span><div><b>工作流文件</b>仓库默认分支需包含 <code>.github/workflows/package-openwrt.yml</code>，且已启用 GitHub Actions。</div></div>
-                <div class="guide-item"><span class="guide-num">2</span><div><b>令牌权限</b>建议使用仅授权目标仓库的细粒度 PAT，只需勾选 <code>Actions: Read &amp; Write</code>。更换仓库时需重填令牌。</div></div>
-                <div class="guide-item"><span class="guide-num">3</span><div><b>下载加速</b>填写 HTTPS 加速服务域名，将同时作用于「下载」与「复制链接」。</div></div>
+          <div class="card-body">
+            <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+              <div class="form-cols">
+                <label class="field"><span class="label">GitHub 仓库</span><input name="repo" value="{{.BuildRepo}}" placeholder="owner/repository" maxlength="200" required></label>
+                <label class="field"><span class="label">构建分支或标签</span><input name="ref" value="{{.BuildRef}}" maxlength="255" required></label>
+                <label class="field"><span class="label">GitHub 访问令牌</span><input type="password" name="token" maxlength="512" autocomplete="new-password" {{if .BuildReady}}placeholder="留空保留现有令牌"{{else}}placeholder="需要仓库 Actions 写权限" required{{end}}></label>
+                <label class="field"><span class="label">GitHub 加速链接（可选）</span><input name="accelerator" value="{{.BuildAccelerator}}" placeholder="https://gh-proxy.org" maxlength="2048"></label>
               </div>
-            </div>
-          </aside>
+              <div class="form-actions"><button class="btn primary" name="action" value="pipeline-save">保存流水线设置</button></div>
+            </form>
+          </div>
         </div>
       </section>
 
@@ -407,7 +383,7 @@ const viewsHTML = `
         <div class="pane-grid">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>全平台热更新</h2><p class="card-title-sub">Ed25519 签名校验 + 平台原子替换，支持隧道实时推送与自动检查</p></div></div>
+              <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>全平台热更新</h2></div></div>
               <div class="head-tools">
                 {{if eq .UpdateNotice "saved"}}<span class="status online" role="status">配置已保存</span>{{else if eq .UpdateNotice "checked"}}<span class="status info" role="status">清单已校验</span>{{else if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{else if eq .UpdateNotice "server"}}<span class="status info" role="status">Server 正在重启</span>{{end}}
                 {{if .UpdateEnabled}}<span class="status online">已启用</span>{{else}}<span class="status">未启用</span>{{end}}
@@ -432,7 +408,7 @@ const viewsHTML = `
           </div>
           <aside class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2><p class="card-title-sub">官方签名清单校验与实时推送</p></div></div>
+              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>版本与下发</h2></div></div>
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查清单</button></form>
             </div>
             <div class="card-body">
@@ -447,7 +423,6 @@ const viewsHTML = `
                 {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-push-all">{{template "i-sparkles"}}推送全部在线设备</button></form>{{end}}
                 {{if .UpdateServerReady}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary sm" name="action" value="update-server">{{template "i-download"}}热更新 Server ({{.UpdateLatestVersion}})</button></form>{{end}}
               </div>
-              <p class="note">源码与热更新产物理清分离：在 Releases 仓库手动触发发版即可生成全平台二进制与签名清单，无需自建服务器。</p>
             </div>
           </aside>
         </div>
@@ -457,7 +432,7 @@ const viewsHTML = `
         <div class="pane-grid even">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>登录方式</h2><p class="card-title-sub">访客密码与第三方 OAuth 平台</p></div></div>
+              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>登录方式</h2></div></div>
             </div>
             <div class="card-body">
               <form method="post" action="/" class="form split">
@@ -470,7 +445,7 @@ const viewsHTML = `
             {{range .GuestMethods}}<div class="provider-card"><details class="provider">
               <summary>
                 <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
-                <div class="row-text"><b>{{.Name}}</b><small>{{if .ClientID}}已填写应用 ID{{else}}未填写凭据{{end}}</small></div>
+                <div class="row-text"><b>{{.Name}}</b></div>
                 <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
                 <span class="provider-chevron">{{template "i-chevron"}}</span>
               </summary>
@@ -487,7 +462,7 @@ const viewsHTML = `
           </div>
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-check"}}</span><div class="card-title-text"><h2>访客账号审批</h2><p class="card-title-sub">{{len .Guests}} 个第三方账号 · 待审核 {{.PendingGuests}} 个</p></div></div>
+              <div class="card-title"><span class="tile slate">{{template "i-check"}}</span><div class="card-title-text"><h2>访客账号审批</h2></div></div>
             </div>
             <div class="list">
             {{range .Guests}}<div class="row {{if eq .Status "pending"}}is-pending{{end}}">
@@ -503,7 +478,7 @@ const viewsHTML = `
                   {{if eq .Status "denied"}}<button class="btn ghost sm" name="action" value="guest-delete">{{template "i-trash"}}移除</button>{{end}}
                 </form>
               </div>
-            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b><span>访客首次使用第三方登录授权后，会在此生成待审核记录。</span></div>{{end}}
+            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b></div>{{end}}
             </div>
           </div>
         </div>
@@ -513,7 +488,7 @@ const viewsHTML = `
         <div class="pane-grid even">
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改管理员密码</h2><p class="card-title-sub">用于登录管理后台，保存后刷新当前管理员会话并使其他会话失效</p></div></div>
+              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>修改管理员密码</h2></div></div>
               {{if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
             </div>
             <div class="card-body">
@@ -531,7 +506,7 @@ const viewsHTML = `
           </div>
           <div class="card pane-card">
             <div class="card-head">
-              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>修改访客密码</h2><p class="card-title-sub">用于访客登录映射域名，保存后所有历史访客会话立即失效</p></div></div>
+              <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>修改访客密码</h2></div></div>
               <div class="head-tools">
                 {{if eq .PasswordUpdated "viewer"}}<span class="status online" role="status">访客密码已更新</span>{{end}}
                 {{if not .GuestPassword}}<span class="status">密码登录已关闭</span>{{end}}
@@ -551,22 +526,6 @@ const viewsHTML = `
             </div>
           </div>
         </div>
-        <aside class="card">
-          <div class="card-head">
-            <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>认证与会话安全</h2><p class="card-title-sub">密码策略与会话生命周期</p></div></div>
-          </div>
-          <div class="card-body">
-            <div class="kv-list">
-              <div class="kv-item"><span>登录校验协议</span><strong>PBKDF2 + 一次性 HMAC</strong></div>
-              <div class="kv-item"><span>密码存储算法</span><strong>PBKDF2-HMAC-SHA256 (600k)</strong></div>
-              <div class="kv-item"><span>登录态有效期</span><strong>3 天（重启持久化）</strong></div>
-            </div>
-            <div class="guide-list">
-              <div class="guide-item"><span class="guide-num">1</span><div><b>不传输明文密码</b>浏览器本地完成摘要与单次挑战签名，中间人或反代无法获取原始密码。</div></div>
-              <div class="guide-item"><span class="guide-num">2</span><div><b>自动吊销旧会话</b>修改管理员或访客密码后，所有历史浏览器会话与待兑换授权码会立即失效。</div></div>
-            </div>
-          </div>
-        </aside>
       </section>
     </main>
   </div>
@@ -634,6 +593,6 @@ const viewsHTML = `
               {{if $.CSRF}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="build" value="{{.ID}}"><button class="icon-btn danger" name="action" value="build-delete" aria-label="移除构建记录" title="移除记录">{{template "i-trash"}}</button></form>{{end}}
             </div>
           </div>
-        </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-box"}}</span><b>暂无打包任务</b><span>选择固件系列与架构后点击「生成安装包」即可触发构建。</span></div>{{end}}
+        </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-box"}}</span><b>暂无打包任务</b></div>{{end}}
 {{end}}
 `

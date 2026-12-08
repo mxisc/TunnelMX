@@ -310,7 +310,6 @@ body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .card-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:16px 20px;border-bottom:1px solid var(--border)}
 .card-title{display:flex;align-items:center;gap:12px;min-width:0}
 .card-title h2{font-size:15.5px;line-height:1.35;font-weight:650;letter-spacing:-.015em}
-.card-title-sub{font-size:12px;color:var(--muted);margin-top:1px}
 .card-title-text{min-width:0}
 .tile{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
 .tile svg{width:19px;height:19px}
@@ -548,7 +547,6 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
   background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font-size:12px;line-height:1;color:#cbd5e1}
 .auth-form{display:flex;flex-direction:column;justify-content:center;padding:clamp(26px,4.2vw,48px);min-width:0}
 .auth-form h1{font-size:clamp(22px,2.4vw,26px);letter-spacing:-.03em;overflow-wrap:anywhere}
-.auth-desc{margin-top:6px;font-size:13.5px;color:var(--muted)}
 .eyebrow{display:inline-block;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--accent);text-transform:uppercase}
 .mobile-brand{display:none;margin-bottom:24px}
 .auth-form form{margin-top:22px}
