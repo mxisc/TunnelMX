@@ -211,17 +211,7 @@ const viewsHTML = `
       </div>
     </div>
     <main class="content">
-      <div class="stats overview-strip">
-        <div class="stat"><span class="stat-icon green">{{template "i-devices"}}</span><div class="stat-body"><span>在线设备</span><strong>{{.Online}}</strong><small>已批准 {{.Approved}} 台</small></div></div>
-        <div class="stat"><span class="stat-icon amber">{{template "i-clock"}}</span><div class="stat-body"><span>待审核</span><strong>{{.Pending}}</strong><small>待审访客 {{.PendingGuests}} 个</small></div></div>
-        <div class="stat"><span class="stat-icon">{{template "i-globe"}}</span><div class="stat-body"><span>域名映射</span><strong>{{len .Routes}}</strong><small>*.{{.Domain}}</small></div></div>
-        <a class="stat stat-link {{if .UpdateAvailable}}is-outdated{{end}}" href="#system">
-          <span class="stat-icon {{if .UpdateAvailable}}amber{{else}}slate{{end}}">{{template "i-sparkles"}}</span>
-          <div class="stat-body"><span>版本状态</span><strong>{{.CurrentVersion}}</strong><small>线上 {{if .UpdateLatestVersion}}{{.UpdateLatestVersion}}{{else}}检查中{{end}}{{if .UpdateAvailable}} · 可升级{{else if .UpdateLatestVersion}} · 最新{{end}}</small></div>
-        </a>
-      </div>
-
-      {{if .PanelError}}<div class="alert mb" role="alert" tabindex="-1" data-panel-error="{{.ErrorSection}}">{{template "i-alert"}}<span>{{.PanelError}}</span></div>{{end}}
+      {{if .PanelError}}<div class="alert" role="alert" tabindex="-1" data-panel-error="{{.ErrorSection}}">{{template "i-alert"}}<span>{{.PanelError}}</span></div>{{end}}
       <section class="pane" id="devices">
         <div class="card pane-card">
           <div class="card-head">
@@ -232,6 +222,15 @@ const viewsHTML = `
               <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
               <a class="btn secondary sm" href="/#devices" data-pjax>{{template "i-refresh"}}刷新状态</a>
             </div>
+          </div>
+          <div class="metrics-bar">
+            <div class="metric-cell"><span class="metric-icon green">{{template "i-devices"}}</span><div class="metric-body"><span>在线设备</span><strong>{{.Online}}</strong><small>已批准 {{.Approved}} 台</small></div></div>
+            <div class="metric-cell"><span class="metric-icon amber">{{template "i-clock"}}</span><div class="metric-body"><span>待审核</span><strong>{{.Pending}}</strong><small>待审访客 {{.PendingGuests}} 个</small></div></div>
+            <div class="metric-cell"><span class="metric-icon">{{template "i-globe"}}</span><div class="metric-body"><span>域名映射</span><strong>{{len .Routes}}</strong><small>*.{{.Domain}}</small></div></div>
+            <a class="metric-cell metric-link {{if .UpdateAvailable}}is-outdated{{end}}" href="#system">
+              <span class="metric-icon {{if .UpdateAvailable}}amber{{else}}slate{{end}}">{{template "i-sparkles"}}</span>
+              <div class="metric-body"><span>版本状态</span><strong>{{.CurrentVersion}}</strong><small>线上 {{if .UpdateLatestVersion}}{{.UpdateLatestVersion}}{{else}}检查中{{end}}{{if .UpdateAvailable}} · 可升级{{else if .UpdateLatestVersion}} · 最新{{end}}</small></div>
+            </a>
           </div>
           {{if or (gt .Pending 0) (gt .Approved 0)}}
           <div class="toolbar">
@@ -293,176 +292,154 @@ const viewsHTML = `
       </section>
 
       <section class="pane" id="routes">
-        <div class="pane-grid builder">
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile green">{{template "i-plus"}}</span><div class="card-title-text"><h2>添加域名映射</h2></div></div>
-            </div>
-            <div class="card-body">
-            {{if .Approved}}
-              <form method="post" action="/" class="form stack">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
-                <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
-                <label class="field"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
-                <button class="btn primary block" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
-              </form>
-            {{else}}
-              <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在 <a href="#devices">内网设备</a> 批准至少一台设备，再创建子域名映射。</span></div></div>
-            {{end}}
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>域名映射</h2></div></div>
+            <div class="head-tools">
+              <span class="tag">{{len .Routes}} 条映射</span>
             </div>
           </div>
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile green">{{template "i-globe"}}</span><div class="card-title-text"><h2>已配置映射</h2></div></div>
-            </div>
-            <div class="list">
-            {{range .Routes}}<div class="row">
-              <div class="row-main">
-                <span class="avatar accent">{{template "i-globe"}}</span>
-                <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
-                  <div class="row-meta"><span class="tag">{{.Device}}</span><span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
-                </div>
+          <div class="card-bar">
+          {{if .Approved}}
+            <form method="post" action="/" class="inline-form routes-form">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
+              <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
+              <label class="field"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
+              <button class="btn primary" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
+            </form>
+          {{else}}
+            <div class="callout info"><span class="callout-icon">{{template "i-devices"}}</span><div class="callout-body"><strong>尚无已批准的内网设备</strong><span>请先在 <a href="#devices">内网设备</a> 批准至少一台设备，再创建子域名映射。</span></div></div>
+          {{end}}
+          </div>
+          <div class="list">
+          {{range .Routes}}<div class="row">
+            <div class="row-main">
+              <span class="avatar accent">{{template "i-globe"}}</span>
+              <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
+                <div class="row-meta"><span class="tag">{{.Device}}</span><span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
               </div>
-              <div class="row-side"><div class="row-actions">
-                <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
-                <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
-              </div></div>
-            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b></div>{{end}}
             </div>
+            <div class="row-side"><div class="row-actions">
+              <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
+              <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
+            </div></div>
+          </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b></div>{{end}}
           </div>
         </div>
       </section>
 
       <section class="pane" id="packages">
-        <div class="pane-grid builder">
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>生成安装包</h2></div></div>
-              <div class="head-tools">
-                {{if .BuildReady}}<span class="status online">流水线已就绪</span>{{else}}<span class="status">未配置</span>{{end}}
-                <button type="button" class="btn secondary sm" data-open-dialog="pipeline-dialog">{{template "i-flow"}}流水线配置</button>
-              </div>
-            </div>
-            <div class="card-body">
-            {{if .BuildReady}}<form class="form stack" id="package-build-form" method="post" action="/.lanrelay/build">
-              <input type="hidden" name="csrf" value="{{.CSRF}}">
-              <label class="field"><span class="label">系统 / 固件系列</span><span class="select"><select name="version">
-                <option value="24.10">OpenWrt 24.10 (.ipk)</option><option value="25.12">OpenWrt 25.12 (.apk)</option>
-                <option value="windows">Windows (.zip)</option><option value="darwin">macOS (.zip)</option><option value="linux">Linux (.zip)</option>
-              </select>{{template "i-chevron"}}</span></label>
-              <label class="field"><span class="label">架构 / 设备目标</span><span class="select"><select name="target" required>
-                {{range packageTargets "openwrt"}}<option value="{{.ID}}" data-package-kind="openwrt">{{.Label}}</option>{{end}}
-                {{range packageTargets "desktop"}}<option value="{{.ID}}" data-package-kind="desktop">{{.Label}}</option>{{end}}
-              </select>{{template "i-chevron"}}</span></label>
-              <button class="btn primary block">{{template "i-plus"}}生成安装包</button>
-            </form>
-            {{else}}<div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>构建流水线尚未配置</strong><span>请先配置 GitHub Actions 仓库与访问令牌。</span><div><button type="button" class="btn secondary sm" data-open-dialog="pipeline-dialog">{{template "i-flow"}}立即配置</button></div></div></div>{{end}}
-            </div>
-          </div>
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile amber">{{template "i-download"}}</span><div class="card-title-text"><h2>构建任务</h2></div></div>
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile amber">{{template "i-box"}}</span><div class="card-title-text"><h2>客户端打包</h2></div></div>
+            <div class="head-tools">
+              {{if .BuildReady}}<span class="status online">流水线已就绪</span>{{else}}<span class="status">未配置</span>{{end}}
+              <button type="button" class="btn secondary sm" data-open-dialog="pipeline-dialog">{{template "i-flow"}}流水线配置</button>
               <form id="package-refresh-form" method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="refresh-packages">{{template "i-refresh"}}刷新状态</button></form>
             </div>
-            <div class="list" id="package-jobs">
-              {{template "package-jobs" .}}
-            </div>
+          </div>
+          <div class="card-bar">
+          {{if .BuildReady}}<form class="inline-form packages-form" id="package-build-form" method="post" action="/.lanrelay/build">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <label class="field"><span class="label">系统 / 固件系列</span><span class="select"><select name="version">
+              <option value="24.10">OpenWrt 24.10 (.ipk)</option><option value="25.12">OpenWrt 25.12 (.apk)</option>
+              <option value="windows">Windows (.zip)</option><option value="darwin">macOS (.zip)</option><option value="linux">Linux (.zip)</option>
+            </select>{{template "i-chevron"}}</span></label>
+            <label class="field"><span class="label">架构 / 设备目标</span><span class="select"><select name="target" required>
+              {{range packageTargets "openwrt"}}<option value="{{.ID}}" data-package-kind="openwrt">{{.Label}}</option>{{end}}
+              {{range packageTargets "desktop"}}<option value="{{.ID}}" data-package-kind="desktop">{{.Label}}</option>{{end}}
+            </select>{{template "i-chevron"}}</span></label>
+            <button class="btn primary">{{template "i-plus"}}生成安装包</button>
+          </form>
+          {{else}}<div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>构建流水线尚未配置</strong><span>请先配置 GitHub Actions 仓库与访问令牌。</span><div><button type="button" class="btn secondary sm" data-open-dialog="pipeline-dialog">{{template "i-flow"}}立即配置</button></div></div></div>{{end}}
+          </div>
+          <div class="list" id="package-jobs">
+            {{template "package-jobs" .}}
           </div>
         </div>
       </section>
 
       <section class="pane" id="access">
-        <div class="pane-grid even">
-          <div class="stack-col">
-            <div class="card">
-              <div class="card-head">
-                <div class="card-title"><span class="tile">{{template "i-lock"}}</span><div class="card-title-text"><h2>访客密码</h2></div></div>
-                <div class="head-tools">
-                  {{if eq .PasswordUpdated "viewer"}}<span class="status online" role="status">访客密码已更新</span>{{end}}
-                  {{if not .GuestPassword}}<span class="status">已关闭</span>{{end}}
-                </div>
-              </div>
-              <div class="card-body">
-                <form method="post" action="/" class="form split">
-                  <input type="hidden" name="csrf" value="{{.CSRF}}">
-                  <label class="check"><input type="checkbox" name="enabled" {{if .GuestPassword}}checked{{end}}>允许访客使用共享密码登录</label>
-                  <button class="btn secondary sm" name="action" value="guest-password">保存设置</button>
-                </form>
-                <details class="inline-drawer"{{if eq .PasswordUpdated "viewer"}} open{{end}}>
-                  <summary><span>修改访客密码</span>{{template "i-chevron"}}</summary>
-                  <form method="post" action="/" class="form stack" data-password-form="viewer">
-                    <input type="hidden" name="csrf" value="{{.CSRF}}">
-                    <input type="hidden" name="password_type" value="viewer">
-                    <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.ViewerAuthNonce}}"{{end}} autocomplete="current-password" required></label>
-                    <div class="form-cols">
-                      <label class="field"><span class="label">新访客密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                      <label class="field"><span class="label">确认新访客密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                    </div>
-                    <div class="form-actions"><button class="btn primary sm" name="action" value="password-change">{{template "i-lock"}}保存访客密码</button></div>
-                  </form>
-                </details>
-              </div>
-            </div>
-            <div class="card">
-              <div class="card-head">
-                <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>第三方登录</h2></div></div>
-              </div>
-              <div class="provider-grid">
-              {{range .GuestMethods}}<div class="provider-card"><details class="provider">
-                <summary>
-                  <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
-                  <div class="row-text"><b>{{.Name}}</b></div>
-                  <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
-                  <span class="provider-chevron">{{template "i-chevron"}}</span>
-                </summary>
-                <form method="post" action="/" class="provider-form" autocomplete="off">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="provider" value="{{.ID}}">
-                  <label class="field grow"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
-                  <label class="field grow"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
-                  <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
-                  <button class="btn primary" name="action" value="guest-provider">保存设置</button>
-                  <div class="callback-row"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
-                </form>
-              </details></div>{{end}}
-              </div>
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile">{{template "i-users"}}</span><div class="card-title-text"><h2>访客与权限</h2></div></div>
+            <div class="head-tools">
+              {{if eq .PasswordUpdated "viewer"}}<span class="status online" role="status">访客密码已更新</span>{{end}}
+              {{if not .GuestPassword}}<span class="status">密码登录已关闭</span>{{end}}
             </div>
           </div>
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-check"}}</span><div class="card-title-text"><h2>访客账号审批</h2></div></div>
+          <div class="card-section">
+            <form method="post" action="/" class="form split">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <label class="check"><input type="checkbox" name="enabled" {{if .GuestPassword}}checked{{end}}>允许访客使用共享密码登录</label>
+              <button class="btn secondary sm" name="action" value="guest-password">保存设置</button>
+            </form>
+            <details class="inline-drawer"{{if eq .PasswordUpdated "viewer"}} open{{end}}>
+              <summary><span>修改访客密码</span>{{template "i-chevron"}}</summary>
+              <form method="post" action="/" class="form stack" data-password-form="viewer">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="password_type" value="viewer">
+                <div class="form-cols cols-3">
+                  <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.ViewerAuthNonce}}"{{end}} autocomplete="current-password" required></label>
+                  <label class="field"><span class="label">新访客密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                  <label class="field"><span class="label">确认新访客密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                </div>
+                <div class="form-actions"><button class="btn primary sm" name="action" value="password-change">{{template "i-lock"}}保存访客密码</button></div>
+              </form>
+            </details>
+          </div>
+          <div class="subhead"><h3>第三方登录</h3></div>
+          <div class="provider-grid">
+          {{range .GuestMethods}}<div class="provider-card"><details class="provider">
+            <summary>
+              <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
+              <div class="row-text"><b>{{.Name}}</b></div>
+              <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
+              <span class="provider-chevron">{{template "i-chevron"}}</span>
+            </summary>
+            <form method="post" action="/" class="provider-form" autocomplete="off">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="provider" value="{{.ID}}">
+              <label class="field grow"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
+              <label class="field grow"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
+              <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
+              <button class="btn primary" name="action" value="guest-provider">保存设置</button>
+              <div class="callback-row"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
+            </form>
+          </details></div>{{end}}
+          </div>
+          <div class="subhead"><h3>访客账号审批</h3>{{if len .Guests}}<span class="tag">{{len .Guests}}</span>{{end}}</div>
+          <div class="list">
+          {{range .Guests}}<div class="row {{if eq .Status "pending"}}is-pending{{end}}">
+            <div class="row-main">
+              <span class="avatar {{if eq .Status "approved"}}green{{else if eq .Status "pending"}}amber{{end}}">{{initial .Name}}</span>
+              <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><span class="tag">{{.Provider}}</span><code class="mono">{{printf "%.12s" .ID}}</code></div></div>
             </div>
-            <div class="list">
-            {{range .Guests}}<div class="row {{if eq .Status "pending"}}is-pending{{end}}">
-              <div class="row-main">
-                <span class="avatar {{if eq .Status "approved"}}green{{else if eq .Status "pending"}}amber{{end}}">{{initial .Name}}</span>
-                <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><span class="tag">{{.Provider}}</span><code class="mono">{{printf "%.12s" .ID}}</code></div></div>
-              </div>
-              <div class="row-side">
-                <span class="status {{if eq .Status "pending"}}pending{{else if eq .Status "approved"}}online{{else}}danger{{end}}">{{if eq .Status "approved"}}已批准{{else if eq .Status "denied"}}已拒绝{{else}}待审核{{end}}</span>
-                <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="guest" value="{{.ID}}">
-                  {{if ne .Status "approved"}}<button class="btn primary sm" name="action" value="guest-approve">{{template "i-check"}}批准</button>{{end}}
-                  {{if ne .Status "denied"}}<button class="btn danger sm" name="action" value="guest-deny">{{template "i-x"}}{{if eq .Status "approved"}}撤销{{else}}拒绝{{end}}</button>{{end}}
-                  {{if eq .Status "denied"}}<button class="btn ghost sm" name="action" value="guest-delete">{{template "i-trash"}}移除</button>{{end}}
-                </form>
-              </div>
-            </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b></div>{{end}}
+            <div class="row-side">
+              <span class="status {{if eq .Status "pending"}}pending{{else if eq .Status "approved"}}online{{else}}danger{{end}}">{{if eq .Status "approved"}}已批准{{else if eq .Status "denied"}}已拒绝{{else}}待审核{{end}}</span>
+              <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="guest" value="{{.ID}}">
+                {{if ne .Status "approved"}}<button class="btn primary sm" name="action" value="guest-approve">{{template "i-check"}}批准</button>{{end}}
+                {{if ne .Status "denied"}}<button class="btn danger sm" name="action" value="guest-deny">{{template "i-x"}}{{if eq .Status "approved"}}撤销{{else}}拒绝{{end}}</button>{{end}}
+                {{if eq .Status "denied"}}<button class="btn ghost sm" name="action" value="guest-delete">{{template "i-trash"}}移除</button>{{end}}
+              </form>
             </div>
+          </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-users"}}</span><b>暂无第三方账号</b></div>{{end}}
           </div>
         </div>
       </section>
 
       <section class="pane" id="system">
-        <div class="card">
+        <div class="card pane-card">
           <div class="card-head">
-            <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>版本与更新</h2></div></div>
+            <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>系统与安全</h2></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "saved"}}<span class="status online" role="status">配置已保存</span>{{else if eq .UpdateNotice "checked"}}<span class="status info" role="status">已刷新线上版本</span>{{else if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{else if eq .UpdateNotice "server"}}<span class="status info" role="status">Server 正在重启</span>{{end}}
+              {{if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
               {{if .UpdateEnabled}}<span class="status online">热更新已启用</span>{{else}}<span class="status">未启用</span>{{end}}
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查线上版本</button></form>
             </div>
           </div>
-          <div class="card-body">
+          <div class="card-section">
             {{if .UpdateLastError}}<div class="alert mb" role="alert">{{template "i-alert"}}<span>获取线上版本失败：{{.UpdateLastError}}</span></div>{{end}}
             <div class="ver-compare">
               <div class="ver-box">
@@ -485,45 +462,34 @@ const viewsHTML = `
             </div>
             {{end}}
           </div>
-        </div>
-        <div class="pane-grid even">
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-shield"}}</span><div class="card-title-text"><h2>热更新策略</h2></div></div>
-            </div>
-            <div class="card-body">
-              <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
-                <div class="check-group">
-                  <label class="check"><input type="checkbox" name="enabled" {{if .UpdateEnabled}}checked{{end}}>启用全平台热更新</label>
-                  <label class="check"><input type="checkbox" name="auto_check" {{if .UpdateAutoCheck}}checked{{end}}>Agent 定时自动检查更新</label>
-                  <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
-                </div>
-                <div class="form-cols">
-                  <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
-                  <label class="field"><span class="label">下载加速（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://gh-proxy.org" maxlength="2048"></label>
-                  <label class="field full"><span class="label">Ed25519 验证公钥（可选）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="留空默认使用内置公钥，仅自签构建需覆盖" maxlength="128"></label>
-                </div>
-                <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
-              </form>
-            </div>
+          <div class="subhead"><h3>热更新策略</h3></div>
+          <div class="card-section">
+            <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+              <div class="check-group">
+                <label class="check"><input type="checkbox" name="enabled" {{if .UpdateEnabled}}checked{{end}}>启用全平台热更新</label>
+                <label class="check"><input type="checkbox" name="auto_check" {{if .UpdateAutoCheck}}checked{{end}}>Agent 定时自动检查更新</label>
+                <label class="check"><input type="checkbox" name="allow_server_update" {{if .UpdateAllowServer}}checked{{end}}>允许后台热更新当前 Server</label>
+              </div>
+              <div class="form-cols cols-3">
+                <label class="field"><span class="label">自动检查间隔（分钟）</span><input type="number" name="check_interval_mins" value="{{.UpdateInterval}}" min="5" max="10080" required></label>
+                <label class="field"><span class="label">下载加速（可选）</span><input name="download_proxy" value="{{.UpdateProxy}}" placeholder="https://gh-proxy.org" maxlength="2048"></label>
+                <label class="field"><span class="label">Ed25519 验证公钥（可选）</span><input name="public_key" value="{{.UpdatePublicKey}}" placeholder="留空默认使用内置公钥，仅自签构建需覆盖" maxlength="128"></label>
+              </div>
+              <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
+            </form>
           </div>
-          <div class="card pane-card">
-            <div class="card-head">
-              <div class="card-title"><span class="tile slate">{{template "i-key"}}</span><div class="card-title-text"><h2>管理员密码</h2></div></div>
-              {{if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
-            </div>
-            <div class="card-body">
-              <form method="post" action="/" class="form stack" data-password-form="admin">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <input type="hidden" name="password_type" value="admin">
+          <div class="subhead"><h3>管理员密码</h3></div>
+          <div class="card-section">
+            <form method="post" action="/" class="form stack" data-password-form="admin">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <input type="hidden" name="password_type" value="admin">
+              <div class="form-cols cols-3">
                 <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" required></label>
-                <div class="form-cols">
-                  <label class="field"><span class="label">新管理员密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                  <label class="field"><span class="label">确认新管理员密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                </div>
-                <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存管理员密码</button></div>
-              </form>
-            </div>
+                <label class="field"><span class="label">新管理员密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                <label class="field"><span class="label">确认新管理员密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+              </div>
+              <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存管理员密码</button></div>
+            </form>
           </div>
         </div>
       </section>
