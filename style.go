@@ -310,14 +310,6 @@ body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
   background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700;line-height:1;margin-top:1px}
 .guide-item b{display:block;color:var(--ink);font-size:13px;margin-bottom:2px}
 .pane-side-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.inline-drawer{margin-top:14px;border:1px solid var(--border);border-radius:12px;background:var(--surface-2)}
-.inline-drawer > summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;
-  list-style:none;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink-2)}
-.inline-drawer > summary::-webkit-details-marker{display:none}
-.inline-drawer > summary:hover{color:var(--ink)}
-.inline-drawer > summary svg{width:15px;height:15px;transition:transform .18s ease}
-.inline-drawer[open] > summary svg{transform:rotate(180deg)}
-.inline-drawer > form{padding:14px;border-top:1px solid var(--border);background:var(--surface);border-radius:0 0 12px 12px}
 .ver-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .ver-box{display:grid;gap:6px;padding:15px 16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border)}
 .ver-box.is-outdated{border-color:var(--amber-border);background:rgba(245,158,11,.05)}

@@ -375,19 +375,19 @@ const viewsHTML = `
               <label class="check"><input type="checkbox" name="enabled" {{if .GuestPassword}}checked{{end}}>允许访客使用共享密码登录</label>
               <button class="btn secondary sm" name="action" value="guest-password">保存设置</button>
             </form>
-            <details class="inline-drawer"{{if eq .PasswordUpdated "viewer"}} open{{end}}>
-              <summary><span>修改访客密码</span>{{template "i-chevron"}}</summary>
-              <form method="post" action="/" class="form stack" data-password-form="viewer">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <input type="hidden" name="password_type" value="viewer">
-                <div class="form-cols cols-3">
-                  <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.ViewerAuthNonce}}"{{end}} autocomplete="current-password" required></label>
-                  <label class="field"><span class="label">新访客密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                  <label class="field"><span class="label">确认新访客密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
-                </div>
-                <div class="form-actions"><button class="btn primary sm" name="action" value="password-change">{{template "i-lock"}}保存访客密码</button></div>
-              </form>
-            </details>
+          </div>
+          <div class="subhead"><h3>修改访客密码</h3></div>
+          <div class="card-section">
+            <form method="post" action="/" class="form stack" data-password-form="viewer">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <input type="hidden" name="password_type" value="viewer">
+              <div class="form-cols cols-3">
+                <label class="field"><span class="label">当前管理员密码</span><input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.ViewerAuthNonce}}"{{end}} autocomplete="current-password" required></label>
+                <label class="field"><span class="label">新访客密码</span><input type="password" data-password-name="new_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+                <label class="field"><span class="label">确认新访客密码</span><input type="password" data-password-name="confirm_password" data-new-password minlength="10" maxlength="32" autocomplete="new-password" required></label>
+              </div>
+              <div class="form-actions"><button class="btn primary sm" name="action" value="password-change">{{template "i-lock"}}保存访客密码</button></div>
+            </form>
           </div>
           <div class="subhead"><h3>第三方登录</h3></div>
           <div class="provider-grid">

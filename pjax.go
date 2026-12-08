@@ -194,7 +194,6 @@ const pjaxScript = `
       const sidebar = document.querySelector(".sidebar");
       const sidebarScroll = sidebar ? sidebar.scrollTop : 0;
       const archiveOpen = Boolean(document.querySelector(".archive-drawer")?.open);
-      const inlineDrawerOpen = Boolean(document.querySelector(".inline-drawer")?.open);
       const openProviders = new Set(
         Array.from(document.querySelectorAll(".provider-card details.provider[open] input[name='provider']"))
           .map(input => input.value)
@@ -217,8 +216,6 @@ const pjaxScript = `
       if (nextSidebar) nextSidebar.scrollTop = sidebarScroll;
       const nextArchive = document.querySelector(".archive-drawer");
       if (nextArchive) nextArchive.open = archiveOpen;
-      const nextInlineDrawer = document.querySelector(".inline-drawer");
-      if (nextInlineDrawer && !nextInlineDrawer.open) nextInlineDrawer.open = inlineDrawerOpen;
       if (openProviders.size) {
         for (const details of document.querySelectorAll(".provider-card details.provider")) {
           const providerInput = details.querySelector("input[name='provider']");
