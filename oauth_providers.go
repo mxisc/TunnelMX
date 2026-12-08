@@ -12,17 +12,17 @@ import (
 )
 
 type socialProvider struct {
-	ID, Name, Authorize, Token, Profile, Scope string
-	PKCE                                       bool
+	ID, Name, Authorize, Token, Profile, Scope, DocURL string
+	PKCE                                               bool
 }
 
 var socialProviders = []socialProvider{
-	{"qq", "QQ", "https://graph.qq.com/oauth2.0/authorize", "https://graph.qq.com/oauth2.0/token", "https://graph.qq.com/oauth2.0/me", "get_user_info", false},
-	{"wechat", "微信扫码", "https://open.weixin.qq.com/connect/qrconnect", "https://api.weixin.qq.com/sns/oauth2/access_token", "", "snsapi_login", false},
-	{"github", "GitHub", "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token", "https://api.github.com/user", "", true},
-	{"google", "Google", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "https://openidconnect.googleapis.com/v1/userinfo", "openid profile", true},
-	{"microsoft", "Microsoft", "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", "https://login.microsoftonline.com/common/oauth2/v2.0/token", "https://graph.microsoft.com/oidc/userinfo", "openid profile", true},
-	{"discord", "Discord", "https://discord.com/oauth2/authorize", "https://discord.com/api/oauth2/token", "https://discord.com/api/v10/users/@me", "identify", false},
+	{"qq", "QQ", "https://graph.qq.com/oauth2.0/authorize", "https://graph.qq.com/oauth2.0/token", "https://graph.qq.com/oauth2.0/me", "get_user_info", "https://wiki.connect.qq.com/%E5%87%86%E5%A4%87%E5%B7%A5%E4%BD%9C_oauth2-0", false},
+	{"wechat", "微信扫码", "https://open.weixin.qq.com/connect/qrconnect", "https://api.weixin.qq.com/sns/oauth2/access_token", "", "snsapi_login", "https://developers.weixin.qq.com/doc/oplatform/Website_App/WeChat_Login/Wechat_Login.html", false},
+	{"github", "GitHub", "https://github.com/login/oauth/authorize", "https://github.com/login/oauth/access_token", "https://api.github.com/user", "", "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app", true},
+	{"google", "Google", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token", "https://openidconnect.googleapis.com/v1/userinfo", "openid profile", "https://developers.google.com/identity/protocols/oauth2/web-server", true},
+	{"microsoft", "Microsoft", "https://login.microsoftonline.com/common/oauth2/v2.0/authorize", "https://login.microsoftonline.com/common/oauth2/v2.0/token", "https://graph.microsoft.com/oidc/userinfo", "openid profile", "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app", true},
+	{"discord", "Discord", "https://discord.com/oauth2/authorize", "https://discord.com/api/oauth2/token", "https://discord.com/api/v10/users/@me", "identify", "https://discord.com/developers/docs/topics/oauth2", false},
 }
 
 func findSocialProvider(id string) (socialProvider, bool) {

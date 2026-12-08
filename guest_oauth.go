@@ -33,8 +33,8 @@ type socialFlow struct {
 }
 
 type socialOption struct {
-	ID, Name, Callback, ClientID string
-	Enabled, HasSecret           bool
+	ID, Name, Callback, ClientID, DocURL string
+	Enabled, HasSecret                   bool
 }
 
 type guestRow struct {
@@ -52,7 +52,7 @@ func (a *app) guestMethods(includeDisabled bool) []socialOption {
 		if includeDisabled || value.Enabled {
 			methods = append(methods, socialOption{
 				ID: provider.ID, Name: provider.Name, Callback: "https://" + a.admin + callbackPath(provider.ID),
-				ClientID: value.ClientID, Enabled: value.Enabled, HasSecret: value.Secret != "",
+				ClientID: value.ClientID, DocURL: provider.DocURL, Enabled: value.Enabled, HasSecret: value.Secret != "",
 			})
 		}
 	}

@@ -390,21 +390,26 @@ const viewsHTML = `
             </form>
           </div>
           <div class="subhead"><h3>第三方登录</h3></div>
-          <div class="provider-grid">
-          {{range .GuestMethods}}<div class="provider-card"><details class="provider">
+          <div class="provider-list">
+          {{range .GuestMethods}}<div class="provider-item"><details class="provider">
             <summary>
               <span class="avatar p-{{.ID}}">{{initial .Name}}</span>
-              <div class="row-text"><b>{{.Name}}</b></div>
+              <div class="row-text"><b>{{.Name}}</b>{{if .ClientID}}<code class="mono">{{.ClientID}}</code>{{end}}</div>
               <span class="status {{if .Enabled}}online{{end}}">{{if .Enabled}}已启用{{else}}未启用{{end}}</span>
               <span class="provider-chevron">{{template "i-chevron"}}</span>
             </summary>
             <form method="post" action="/" class="provider-form" autocomplete="off">
               <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="provider" value="{{.ID}}">
-              <label class="field grow"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
-              <label class="field grow"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
-              <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
-              <button class="btn primary" name="action" value="guest-provider">保存设置</button>
-              <div class="callback-row"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
+              <div class="provider-fields">
+                <label class="field"><span class="label">应用 ID</span><input name="client_id" value="{{.ClientID}}" maxlength="512"></label>
+                <label class="field"><span class="label">应用密钥</span><input type="password" name="secret" autocomplete="new-password" maxlength="2048" {{if .HasSecret}}placeholder="留空保留现有密钥"{{end}}></label>
+                <label class="check"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}}>启用</label>
+                <button class="btn primary" name="action" value="guest-provider">保存设置</button>
+              </div>
+              <div class="callback-row">
+                <div class="callback-meta"><span>授权回调地址</span><code>{{.Callback}}</code><button type="button" class="btn secondary sm" data-copy-text="{{.Callback}}">复制</button></div>
+                {{if .DocURL}}<a class="btn secondary sm" href="{{.DocURL}}" target="_blank" rel="noopener noreferrer">{{template "i-external"}}官方配置文档</a>{{end}}
+              </div>
             </form>
           </details></div>{{end}}
           </div>
