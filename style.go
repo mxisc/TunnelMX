@@ -212,12 +212,14 @@ body[data-pane="routes"] .nav a[href="#routes"],
 body[data-pane="packages"] .nav a[href="#packages"],
 body[data-pane="access"] .nav a[href="#access"],
 body[data-pane="system"] .nav a[href="#system"],
+body[data-pane="audit"] .nav a[href="#audit"],
 body:not([data-pane]):not(:has(.pane:target)) .nav a[href="#devices"],
 body:not([data-pane]):has(#devices:target) .nav a[href="#devices"],
 body:not([data-pane]):has(#routes:target) .nav a[href="#routes"],
 body:not([data-pane]):has(#packages:target) .nav a[href="#packages"],
 body:not([data-pane]):has(#access:target) .nav a[href="#access"],
-body:not([data-pane]):has(#system:target) .nav a[href="#system"]{
+body:not([data-pane]):has(#system:target) .nav a[href="#system"],
+body:not([data-pane]):has(#audit:target) .nav a[href="#audit"]{
   background:linear-gradient(90deg,rgba(99,102,241,.28),rgba(99,102,241,.08));
   color:#fff;box-shadow:inset 0 0 0 1px rgba(129,140,248,.32)}
 body[data-pane="devices"] .nav a[href="#devices"] svg,
@@ -225,12 +227,14 @@ body[data-pane="routes"] .nav a[href="#routes"] svg,
 body[data-pane="packages"] .nav a[href="#packages"] svg,
 body[data-pane="access"] .nav a[href="#access"] svg,
 body[data-pane="system"] .nav a[href="#system"] svg,
+body[data-pane="audit"] .nav a[href="#audit"] svg,
 body:not([data-pane]):not(:has(.pane:target)) .nav a[href="#devices"] svg,
 body:not([data-pane]):has(#devices:target) .nav a[href="#devices"] svg,
 body:not([data-pane]):has(#routes:target) .nav a[href="#routes"] svg,
 body:not([data-pane]):has(#packages:target) .nav a[href="#packages"] svg,
 body:not([data-pane]):has(#access:target) .nav a[href="#access"] svg,
-body:not([data-pane]):has(#system:target) .nav a[href="#system"] svg{opacity:1;color:#a5b4fc}
+body:not([data-pane]):has(#system:target) .nav a[href="#system"] svg,
+body:not([data-pane]):has(#audit:target) .nav a[href="#audit"] svg{opacity:1;color:#a5b4fc}
 .side-foot{margin-top:auto;display:grid;gap:10px;padding:13px 14px;border:1px solid rgba(255,255,255,.08);border-radius:12px;background:rgba(255,255,255,.04)}
 .side-foot-row{display:grid;gap:3px}
 .side-foot-k{display:block;font-size:10.5px;font-weight:650;letter-spacing:.1em;color:#64748b;text-transform:uppercase}
@@ -286,6 +290,7 @@ body[data-pane="routes"] #routes,
 body[data-pane="packages"] #packages,
 body[data-pane="access"] #access,
 body[data-pane="system"] #system,
+body[data-pane="audit"] #audit,
 body:not([data-pane]):not(:has(.pane:target)) #devices,
 body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .pane-card{display:flex;flex-direction:column;margin-bottom:0;flex:1}
@@ -495,6 +500,21 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .dev-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .dev-actions > form{display:inline-flex;align-items:center;gap:8px;margin:0}
 
+/* ---------- audit table ---------- */
+.audit-table{flex:1;display:flex;flex-direction:column}
+.audit-head,.audit-row{display:grid;grid-template-columns:126px 96px minmax(0,1.2fr) 130px minmax(0,1.4fr);
+  align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--border)}
+.audit-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
+.audit-row{font-size:13px;transition:background .14s ease}
+.audit-row:hover{background:var(--surface-hover)}
+.audit-row.is-warn{box-shadow:inset 3px 0 0 var(--amber-dot);background:rgba(245,158,11,.03)}
+.audit-row.is-error{box-shadow:inset 3px 0 0 var(--red);background:rgba(239,68,68,.03)}
+.audit-row[hidden]{display:none}
+.audit-event{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.audit-event b{font-weight:600;color:var(--ink)}
+.muted-inline{font-size:12px;color:var(--muted)}
+.audit-detail{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere}
+
 /* ---------- modals ---------- */
 dialog.modal{margin:auto;padding:0;border:1px solid var(--border);border-radius:18px;background:var(--surface);
   color:var(--ink);width:min(460px,calc(100vw - 32px));box-shadow:var(--shadow-pop);overflow:hidden}
@@ -618,8 +638,9 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
   .mobile-brand{display:flex}
   .topbar{padding-top:14px}
   .form-cols.cols-3,.inline-form.routes-form,.inline-form.packages-form,.provider-fields{grid-template-columns:1fr}
-  .dev-head{display:none}
+  .dev-head,.audit-head{display:none}
   .dev-row{grid-template-columns:1fr;gap:10px;padding:14px 15px}
+  .audit-row{grid-template-columns:1fr;gap:6px;padding:12px 15px}
   .dev-actions{justify-content:flex-start}
 }
 @media (max-width:640px){

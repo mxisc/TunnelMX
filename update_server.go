@@ -96,6 +96,17 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.updateState = updateCache{}
 	a.mu.Unlock()
+	detail := "已关闭"
+	if cfg.Enabled {
+		detail = "已启用"
+		if cfg.AutoCheck {
+			detail += " · 自动检查"
+		}
+		if cfg.AllowServerUpdate {
+			detail += " · 允许 Server 更新"
+		}
+	}
+	a.recordAudit("system", "info", "保存热更新设置", "管理员", "", clientIP(r), detail)
 	http.Redirect(w, r, "/?update=saved#system", http.StatusSeeOther)
 }
 
@@ -249,8 +260,11 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 	action := r.PostForm.Get("action")
 	switch action {
 	case "update-check":
-		if _, err := a.checkUpdateManifest(r.Context()); err != nil {
+		if m, err := a.checkUpdateManifest(r.Context()); err != nil {
 			log.Printf("check update manifest: %v", err)
+			a.recordAudit("system", "warn", "检查线上版本失败", "管理员", "", clientIP(r), err.Error())
+		} else {
+			a.recordAudit("system", "info", "检查线上版本", "管理员", m.Version, clientIP(r), "")
 		}
 		if r.PostForm.Get("section") == "devices" {
 			http.Redirect(w, r, "/?update=checked#devices", http.StatusSeeOther)
@@ -265,9 +279,11 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 		}
 		deviceID := r.PostForm.Get("device")
 		if err := a.pushDeviceUpdate(r.Context(), deviceID); err != nil {
+			a.recordAudit("system", "warn", "推送设备热更新失败", "管理员", deviceID, clientIP(r), err.Error())
 			http.Error(w, "推送热更新失败: "+err.Error(), http.StatusBadGateway)
 			return
 		}
+		a.recordAudit("system", "info", "推送设备热更新", "管理员", deviceID, clientIP(r), "")
 		http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
 
 	case "update-push-all":
@@ -294,6 +310,7 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			}(id)
 		}
 		wg.Wait()
+		a.recordAudit("system", "info", "批量推送热更新", "管理员", "", clientIP(r), strconv.Itoa(len(ids))+" 台在线设备")
 		if r.PostForm.Get("section") == "devices" {
 			http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
 			return
@@ -317,8 +334,12 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 		}
 		updated, err := applyBinaryUpdate(r.Context(), client, exePath, manifest, cfg.DownloadProxy)
 		if err != nil {
+			a.recordAudit("system", "error", "Server 热更新失败", "管理员", manifest.Version, clientIP(r), err.Error())
 			http.Error(w, "Server 热更新失败: "+err.Error(), http.StatusBadGateway)
 			return
+		}
+		if updated {
+			a.recordAudit("system", "info", "触发 Server 热更新", "管理员", manifest.Version, clientIP(r), "正在重启")
 		}
 		http.Redirect(w, r, "/?update=server#system", http.StatusSeeOther)
 		if updated {

@@ -40,6 +40,7 @@ const viewsHTML = `
 {{define "i-sparkles"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>{{end}}
 {{define "i-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
 {{define "i-info"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>{{end}}
+{{define "i-log"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="M9 12h6M9 16h4"/></svg>{{end}}
 
 {{define "brand"}}<span class="logo"><img src="{{iconURL}}" alt="" width="38" height="38"></span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
 
@@ -186,6 +187,7 @@ const viewsHTML = `
         <span class="nav-label">系统</span>
         <a href="#access">{{template "i-users"}}<span>访客与权限</span>{{if .PendingGuests}}<span class="nav-pill amber">{{.PendingGuests}}</span>{{end}}</a>
         <a href="#system">{{template "i-sparkles"}}<span>系统与安全</span>{{if .UpdateAvailable}}<span class="nav-dot amber" title="发现线上新版本 {{.UpdateLatestVersion}}"></span>{{else if .UpdateEnabled}}<span class="nav-dot" title="已启用"></span>{{end}}</a>
+        <a href="#audit">{{template "i-log"}}<span>日志审计</span></a>
       </div>
     </nav>
     <div class="side-foot">
@@ -493,6 +495,45 @@ const viewsHTML = `
               <div class="form-actions"><button class="btn primary" name="action" value="password-change">{{template "i-lock"}}保存管理员密码</button></div>
             </form>
           </div>
+        </div>
+      </section>
+
+      <section class="pane" id="audit">
+        <div class="card pane-card">
+          <div class="card-head">
+            <div class="card-title"><span class="tile slate">{{template "i-log"}}</span><div class="card-title-text"><h2>日志审计</h2></div></div>
+            <div class="head-tools">
+              <span class="tag">{{len .AuditLogs}} 条记录</span>
+              <a class="btn secondary sm" href="/#audit" data-pjax>{{template "i-refresh"}}刷新日志</a>
+              {{if .AuditLogs}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn danger sm" name="action" value="audit-clear">{{template "i-trash"}}清空日志</button></form>{{end}}
+            </div>
+          </div>
+          {{if .AuditLogs}}
+          <div class="toolbar">
+            <label class="search-box">{{template "i-search"}}<input id="audit-search" type="search" placeholder="搜索事件、对象、IP 或详情..."></label>
+            <div class="filter-pills" role="group" aria-label="按日志类型筛选">
+              <button type="button" class="filter-pill is-active" data-audit-filter="all">全部 ({{len .AuditLogs}})</button>
+              <button type="button" class="filter-pill" data-audit-filter="auth">登录鉴权</button>
+              <button type="button" class="filter-pill" data-audit-filter="device">设备隧道</button>
+              <button type="button" class="filter-pill" data-audit-filter="route">域名映射</button>
+              <button type="button" class="filter-pill" data-audit-filter="system">系统更新</button>
+              <button type="button" class="filter-pill" data-audit-filter="warn">异常警告</button>
+            </div>
+          </div>
+          <div class="audit-table">
+            <div class="audit-head"><span>时间</span><span>分类</span><span>事件与对象</span><span>来源 IP</span><span>详情</span></div>
+            {{range .AuditLogs}}<div class="audit-row {{if eq .Level "error"}}is-error{{else if eq .Level "warn"}}is-warn{{end}}" data-audit-row data-audit-cat="{{.Category}}" data-audit-level="{{.Level}}" data-audit-search="{{.Event}} {{.Actor}} {{.Target}} {{.IP}} {{.Detail}} {{.CategoryLabel}}">
+              <div><code class="mono" title="{{.TimeFull}}">{{.TimeShort}}</code></div>
+              <div><span class="status {{if eq .Level "error"}}danger{{else if eq .Level "warn"}}pending{{else}}info{{end}}">{{.CategoryLabel}}</span></div>
+              <div class="audit-event"><b>{{.Event}}</b>{{if .Target}}<span class="tag">{{.Target}}</span>{{end}}{{if .Actor}}<small class="muted-inline">{{.Actor}}</small>{{end}}</div>
+              <div>{{if .IP}}<code class="mono">{{.IP}}</code>{{else}}<small class="mono">—</small>{{end}}</div>
+              <div class="audit-detail">{{if .Detail}}{{.Detail}}{{else}}<small class="mono">—</small>{{end}}</div>
+            </div>{{end}}
+            <div class="empty" id="audit-filter-empty" hidden><span class="empty-icon">{{template "i-search"}}</span><b>没有匹配的审计记录</b></div>
+          </div>
+          {{else}}
+          <div class="list"><div class="empty"><span class="empty-icon">{{template "i-log"}}</span><b>暂无审计日志</b></div></div>
+          {{end}}
         </div>
       </section>
     </main>

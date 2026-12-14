@@ -249,6 +249,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	status, result := a.checkLoginPassword(r, "login:viewer", viewerHash, r.PostForm.Get("password"))
 	if status != 0 {
+		a.recordAudit("auth", "warn", "访客密码错误", "访客", hostname, clientIP(r), result)
 		view.LoginError = result
 		renderStatus(w, "visit", view, status)
 		return
@@ -296,6 +297,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	}
 	code := a.issueGrantLocked("grant:"+mapping.Revision, 45*time.Second, "")
 	a.mu.Unlock()
+	a.recordAudit("auth", "info", "访客密码登录", "访客", hostname, clientIP(r), "")
 	redirectGuest(w, r, hostname, next, code)
 }
 
@@ -367,7 +369,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		platform:  sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
 		localTLS:  localTLS,
 	}
-	tunnel.proxy = newTunnelProxy(tunnel)
+	tunnel.proxy = newTunnelProxy(tunnel, a.audit)
 	defer tunnel.close()
 
 	a.mu.Lock()
@@ -383,6 +385,19 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		old.close()
 	}
 	log.Printf("device %s connected", id)
+	deviceName := latest.Name
+	if deviceName == "" {
+		deviceName = id
+	}
+	detail := strings.TrimSpace(tunnel.version + " " + tunnel.platform)
+	if localTLS {
+		if detail != "" {
+			detail += " · "
+		}
+		detail += "local-tls"
+	}
+	peerIP := clientIP(r)
+	a.recordAudit("device", "info", "设备上线", "", deviceName, peerIP, detail)
 	<-session.CloseChan()
 	a.mu.Lock()
 	if a.tunnels[id] == tunnel {
@@ -390,6 +405,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Unlock()
 	log.Printf("device %s disconnected", id)
+	a.recordAudit("device", "info", "设备离线", "", deviceName, peerIP, "")
 }
 
 func isCacheableStaticResponse(res *http.Response) bool {
@@ -558,7 +574,7 @@ type proxyRoute struct {
 	publicHost string
 }
 
-func newTunnelProxy(tunnel *deviceTunnel) *httputil.ReverseProxy {
+func newTunnelProxy(tunnel *deviceTunnel, audit *auditStore) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport:     tunnel.transport,
 		FlushInterval: 100 * time.Millisecond,
@@ -598,6 +614,7 @@ func newTunnelProxy(tunnel *deviceTunnel) *httputil.ReverseProxy {
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			info := r.Context().Value(proxyRouteKey{}).(proxyRoute)
 			log.Printf("proxy %s: %v", info.publicHost, err)
+			audit.recordProxyError(info.publicHost, clientIP(r), err.Error())
 			status := http.StatusBadGateway
 			if tunnel.session.IsClosed() {
 				status = http.StatusServiceUnavailable
@@ -618,7 +635,7 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, target *url.URL, publ
 	}
 	proxy := tunnel.proxy
 	if proxy == nil {
-		proxy = newTunnelProxy(tunnel)
+		proxy = newTunnelProxy(tunnel, a.audit)
 	}
 	ctx := context.WithValue(r.Context(), proxyRouteKey{}, proxyRoute{target: target, publicHost: publicHost})
 	proxy.ServeHTTP(w, r.WithContext(ctx))

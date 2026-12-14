@@ -55,6 +55,7 @@ type page struct {
 	Hostname, CSRF, Domain, PreconnectOrigin           string
 	Devices                                            []deviceRow
 	Routes                                             []routeRow
+	AuditLogs                                          []auditRow
 }
 
 func (a *app) panel(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +148,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		uCache := a.updateState
 		a.mu.Unlock()
 		view.UpdateEnabled = uCfg.Enabled
+		view.AuditLogs = a.audit.snapshotRows()
 		view.UpdateAutoCheck = uCfg.AutoCheck
 		view.UpdateAllowServer = uCfg.AllowServerUpdate
 		view.UpdateInterval = uCfg.CheckIntervalMins
@@ -255,6 +257,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		}
 		status, result := a.checkLoginPassword(r, "login:admin", adminHash, r.PostForm.Get("password"))
 		if status != 0 {
+			a.recordAudit("auth", "warn", "管理员登录失败", "管理员", "", clientIP(r), result)
 			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
 			renderStatus(w, "login", page{LoginError: result, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, status)
 			return
@@ -297,6 +300,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			log.Printf("persist login state: %v", err)
 		}
 		a.saveMu.Unlock()
+		a.recordAudit("auth", "info", "管理员登录", "管理员", "", clientIP(r), "")
 		setSession(w, id)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -333,6 +337,8 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
 	var revoke string
 	var notifyRoutes []string
+	var auditEvent, auditLevel, auditTarget, auditDetail string
+	auditCat := "device"
 	location := "/"
 	var err error
 
@@ -352,8 +358,13 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	case "refresh-packages":
 		http.Redirect(w, r, "/?sync=packages#packages", http.StatusSeeOther)
 		return
+	case "audit-clear":
+		a.audit.clear(clientIP(r))
+		http.Redirect(w, r, "/#audit", http.StatusSeeOther)
+		return
 	case "logout":
 		a.revokeSession(sessionID)
+		a.recordAudit("auth", "info", "管理员退出登录", "管理员", "", clientIP(r), "")
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -368,8 +379,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("请输入 1–100 个字符的设备名称")
 			break
 		}
+		oldName := entry.Name
 		entry.Name = name
 		data.Devices[deviceID] = entry
+		auditEvent, auditLevel, auditTarget, auditDetail = "重命名设备", "info", name, oldName+" → "+name
 		location = "/#devices"
 	case "device-approve", "device-reject":
 		entry, exists := data.Devices[deviceID]
@@ -378,16 +391,22 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		entry.Review = ""
+		auditEvent, auditLevel, auditTarget = "批准设备", "info", entry.Name
 		if r.PostForm.Get("action") == "device-reject" {
 			entry.Review = "rejected"
+			auditEvent, auditLevel = "拒绝设备", "warn"
 		}
 		data.Devices[deviceID] = entry
 		location = "/#devices"
 	case "device-delete":
 		if entry, exists := data.Devices[deviceID]; exists {
+			auditTarget = entry.Name
 			entry.Review = "rejected"
 			data.Devices[deviceID] = entry
+		} else {
+			auditTarget = deviceID
 		}
+		auditEvent, auditLevel = "吊销设备", "warn"
 		for host, mapping := range data.Routes {
 			if mapping.Device == deviceID {
 				delete(data.Routes, host)
@@ -401,19 +420,22 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("仅可移除已拒绝或已吊销的设备")
 			break
 		}
+		auditEvent, auditLevel, auditTarget = "彻底移除设备", "warn", entry.Name
 		delete(data.Devices, deviceID)
 		location = "/#devices"
 	case "build-delete":
 		jobID := r.PostForm.Get("build")
 		data.Builds = maps.Clone(data.Builds)
 		delete(data.Builds, jobID)
+		auditCat, auditEvent, auditLevel, auditTarget = "system", "移除构建记录", "info", jobID
 		location = "/#packages"
 	case "route-save":
 		if !labelRE.MatchString(hostname) {
 			err = errors.New("请输入一个有效的子域名标签")
 			break
 		}
-		if entry, exists := data.Devices[deviceID]; !exists || entry.Review != "" {
+		entry, exists := data.Devices[deviceID]
+		if !exists || entry.Review != "" {
 			err = errors.New("设备不存在或未获批准")
 			break
 		}
@@ -431,12 +453,14 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		}
 		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret()}
 		notifyRoutes = append(notifyRoutes, deviceID)
+		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "保存域名映射", "info", fullHost, entry.Name+" → "+target
 		location = "/#routes"
 	case "route-delete":
 		if prev, existed := data.Routes[hostname]; existed && prev.Device != "" {
 			notifyRoutes = append(notifyRoutes, prev.Device)
 		}
 		delete(data.Routes, hostname)
+		auditCat, auditEvent, auditLevel, auditTarget = "route", "删除域名映射", "warn", hostname
 		location = "/#routes"
 	default:
 		err = errors.New("未知操作")
@@ -463,6 +487,9 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	}
 	for _, targetDevice := range notifyRoutes {
 		go a.pushDeviceRoutes(targetDevice)
+	}
+	if auditEvent != "" {
+		a.recordAudit(auditCat, auditLevel, auditEvent, "管理员", auditTarget, clientIP(r), auditDetail)
 	}
 	http.Redirect(w, r, location, http.StatusSeeOther)
 }
@@ -558,5 +585,6 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.build = nextBuild
 	a.mu.Unlock()
+	a.recordAudit("system", "info", "更新构建流水线", "管理员", config.Repo, clientIP(r), "分支 "+config.Ref)
 	http.Redirect(w, r, "/#packages", http.StatusSeeOther)
 }

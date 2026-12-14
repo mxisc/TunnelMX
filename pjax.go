@@ -4,7 +4,7 @@ import "net/http"
 
 const paneScript = `(() => {
   if (document.body.dataset.pane) return;
-  const panes = new Set(["devices", "routes", "packages", "access", "system"]);
+  const panes = new Set(["devices", "routes", "packages", "access", "system", "audit"]);
   const aliases = { pipeline: "packages", "guest-auth": "access", "hot-update": "system", password: "system" };
   const raw = location.hash.replace(/^#/, "");
   const id = aliases[raw] || raw;

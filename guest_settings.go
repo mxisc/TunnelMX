@@ -88,6 +88,29 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无法保存访客认证设置", http.StatusInternalServerError)
 		return
 	}
+	switch r.PostForm.Get("action") {
+	case "guest-password":
+		detail := "已开启共享密码登录"
+		if data.DisableGuestPassword {
+			detail = "已关闭共享密码登录"
+		}
+		a.recordAudit("auth", "info", "更新访客密码策略", "管理员", "", clientIP(r), detail)
+	case "guest-provider":
+		id := r.PostForm.Get("provider")
+		detail := "未启用"
+		if data.Social[id].Enabled {
+			detail = "已启用"
+		}
+		a.recordAudit("auth", "info", "更新第三方登录配置", "管理员", id, clientIP(r), detail)
+	case "guest-approve":
+		id := r.PostForm.Get("guest")
+		a.recordAudit("auth", "info", "批准访客账号", "管理员", data.Guests[id].Name, clientIP(r), data.Guests[id].Provider)
+	case "guest-deny":
+		id := r.PostForm.Get("guest")
+		a.recordAudit("auth", "warn", "拒绝/撤销访客账号", "管理员", data.Guests[id].Name, clientIP(r), data.Guests[id].Provider)
+	case "guest-delete":
+		a.recordAudit("auth", "warn", "移除访客账号", "管理员", r.PostForm.Get("guest"), clientIP(r), "")
+	}
 	var next state
 	revoked := false
 	a.mu.Lock()

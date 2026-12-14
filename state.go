@@ -83,6 +83,7 @@ type app struct {
 	updateClient   *http.Client
 	socialFlows    map[string]socialFlow
 	build          *buildService
+	audit          *auditStore
 	updateState    updateCache
 	updateChecking atomic.Bool
 	restartFn      func(string, []string) error
@@ -131,6 +132,7 @@ func newApp(path string, data state) *app {
 		oauthClient:    &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		updateClient:   newUpdateHTTPClient(),
 		build:          configuredBuildService(data.Pipeline),
+		audit:          newAuditStore(path),
 		data:           data,
 		routeTargets:   buildRouteTargets(data.Routes),
 		file:           path,

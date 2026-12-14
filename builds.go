@@ -474,6 +474,7 @@ func (a *app) createBuild(w http.ResponseWriter, r *http.Request, service *build
 		http.Error(w, "无法保存打包任务", http.StatusInternalServerError)
 		return
 	}
+	a.recordAudit("system", "info", "触发客户端打包", "管理员", buildLabel(version, target), clientIP(r), service.repo)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 12*time.Second)
 	defer cancel()
 	runID, err := service.dispatch(ctx, job, "https://"+a.admin)

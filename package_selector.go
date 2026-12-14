@@ -17,6 +17,8 @@ const packageSelectorScript = pjaxScript + `
   let lifecycle;
   let savedDeviceSearch = "";
   let savedDeviceFilter = "all";
+  let savedAuditSearch = "";
+  let savedAuditFilter = "all";
   let savedBuildVersion = "";
   let savedBuildTarget = "";
 
@@ -28,6 +30,8 @@ const packageSelectorScript = pjaxScript + `
     if (!document.body.classList.contains("app-body")) {
       savedDeviceSearch = "";
       savedDeviceFilter = "all";
+      savedAuditSearch = "";
+      savedAuditFilter = "all";
       savedBuildVersion = "";
       savedBuildTarget = "";
       return;
@@ -290,6 +294,54 @@ const packageSelectorScript = pjaxScript + `
         }, { signal });
       }
       applyDeviceFilter();
+    })();
+
+    (() => {
+      const searchInput = document.getElementById("audit-search");
+      const filterButtons = Array.from(document.querySelectorAll("[data-audit-filter]"));
+      const auditRows = Array.from(document.querySelectorAll("[data-audit-row]"));
+      const emptyHint = document.getElementById("audit-filter-empty");
+      if (!auditRows.length) return;
+
+      if (searchInput && savedAuditSearch) {
+        searchInput.value = savedAuditSearch;
+      }
+      if (!filterButtons.some(btn => (btn.dataset.auditFilter || "all") === savedAuditFilter)) {
+        savedAuditFilter = "all";
+      }
+      let activeFilter = savedAuditFilter;
+      for (const btn of filterButtons) {
+        btn.classList.toggle("is-active", (btn.dataset.auditFilter || "all") === activeFilter);
+      }
+
+      const applyAuditFilter = () => {
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        savedAuditSearch = searchInput?.value || "";
+        savedAuditFilter = activeFilter;
+        let visible = 0;
+        for (const row of auditRows) {
+          const catMatch =
+            activeFilter === "all" ||
+            (activeFilter === "warn" ? (row.dataset.auditLevel === "warn" || row.dataset.auditLevel === "error") : row.dataset.auditCat === activeFilter);
+          const textMatch = !q || (row.dataset.auditSearch || "").toLowerCase().includes(q);
+          const show = catMatch && textMatch;
+          row.hidden = !show;
+          if (show) visible++;
+        }
+        if (emptyHint) emptyHint.hidden = visible > 0;
+      };
+
+      searchInput?.addEventListener("input", applyAuditFilter, { signal });
+      for (const btn of filterButtons) {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.auditFilter || "all";
+          for (const other of filterButtons) {
+            other.classList.toggle("is-active", other === btn);
+          }
+          applyAuditFilter();
+        }, { signal });
+      }
+      applyAuditFilter();
     })();
   }
   document.addEventListener("tunnelmx:page", mount);
