@@ -21,7 +21,7 @@ TARGET_ARCH = {
 }
 
 PKG_NAME = "lanrelay"
-PKG_VERSION = "1.0.1-r1"
+PKG_VERSION = "1.0.2-r1"
 
 POSTINST = """#!/bin/sh
 [ -n "${IPKG_INSTROOT}" ] && exit 0

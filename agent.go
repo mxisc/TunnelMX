@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -337,6 +339,17 @@ func runAgentRoutesSync(ctx context.Context, controlClient *http.Client, config 
 	}
 }
 
+const (
+	tlsTargetPrefix  = "tls:"
+	agentCapLocalTLS = "local-tls"
+)
+
+var agentTLSConfig = &tls.Config{
+	InsecureSkipVerify: true,
+	ClientSessionCache: tls.NewLRUClientSessionCache(128),
+	NextProtos:         []string{"http/1.1"},
+}
+
 func agentSession(ctx context.Context, client *http.Client, address string, config agentConfig, onConnected, onUpdate, onRoutes func()) error {
 	handshake, cancel := context.WithTimeout(ctx, 10*time.Second)
 	ws, _, err := websocket.Dial(handshake, address, &websocket.DialOptions{
@@ -346,6 +359,7 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 			"X-Lanrelay-Device":   {config.Device},
 			"X-Lanrelay-Version":  {appVersion},
 			"X-Lanrelay-Platform": {currentPlatformKey()},
+			"X-Lanrelay-Caps":     {agentCapLocalTLS},
 		},
 	})
 	cancel()
@@ -384,12 +398,15 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 type targetStream struct {
 	net.Conn
 	ackMu sync.Mutex
-	acked bool
+	acked atomic.Bool
 }
 
 func (s *targetStream) Read(p []byte) (int, error) {
+	if s.acked.Load() {
+		return s.Conn.Read(p)
+	}
 	s.ackMu.Lock()
-	if !s.acked {
+	if !s.acked.Load() {
 		var status [1]byte
 		if _, err := io.ReadFull(s.Conn, status[:]); err != nil {
 			s.ackMu.Unlock()
@@ -400,7 +417,7 @@ func (s *targetStream) Read(p []byte) (int, error) {
 			_ = s.Conn.Close()
 			return 0, errors.New("agent could not connect to the configured private target")
 		}
-		s.acked = true
+		s.acked.Store(true)
 	}
 	s.ackMu.Unlock()
 	return s.Conn.Read(p)
@@ -500,22 +517,40 @@ func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate, onRoutes func(
 		}
 		return
 	}
-	if _, _, err := net.SplitHostPort(address); err != nil {
+	useTLS := false
+	dialAddress := address
+	if trimmed, ok := strings.CutPrefix(address, tlsTargetPrefix); ok {
+		useTLS = true
+		dialAddress = trimmed
+	}
+	if _, _, err := net.SplitHostPort(dialAddress); err != nil {
 		_, _ = stream.Write([]byte{1})
 		return
 	}
-	if _, err := targetURL("http://" + address); err != nil {
+	if _, err := targetURL("http://" + dialAddress); err != nil {
 		_, _ = stream.Write([]byte{1})
 		return
 	}
 	dialer := net.Dialer{Timeout: 5 * time.Second}
-	target, err := dialer.DialContext(ctx, "tcp", address)
+	target, err := dialer.DialContext(ctx, "tcp", dialAddress)
 	if err != nil {
-		log.Printf("dial %s: %v", address, err)
+		log.Printf("dial %s: %v", dialAddress, err)
 		_, _ = stream.Write([]byte{1})
 		return
 	}
 	defer target.Close()
+	if useTLS {
+		tlsConn := tls.Client(target, agentTLSConfig)
+		tlsCtx, tlsCancel := context.WithTimeout(ctx, 5*time.Second)
+		err := tlsConn.HandshakeContext(tlsCtx)
+		tlsCancel()
+		if err != nil {
+			log.Printf("tls handshake %s: %v", dialAddress, err)
+			_, _ = stream.Write([]byte{1})
+			return
+		}
+		target = tlsConn
+	}
 	_ = stream.SetReadDeadline(time.Time{})
 	if _, err := stream.Write([]byte{0}); err != nil {
 		return

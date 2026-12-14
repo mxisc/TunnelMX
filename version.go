@@ -9,7 +9,7 @@ import (
 const defaultUpdateRepo = "mxisc/TunnelMX-Releases"
 
 var (
-	appVersion   = "v1.0.1"
+	appVersion   = "v1.0.2"
 	updatePubKey = "bTWbB7E9bRcCYchcV3+7Cw75zj+oe0KBZ30AWo11fnY="
 )
 

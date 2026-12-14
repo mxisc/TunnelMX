@@ -62,6 +62,7 @@ type deviceTunnel struct {
 	proxy            *httputil.ReverseProxy
 	version          string
 	platform         string
+	localTLS         bool
 	lastUpdateNotice string
 }
 

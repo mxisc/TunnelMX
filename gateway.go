@@ -308,6 +308,15 @@ func redirectGuest(w http.ResponseWriter, r *http.Request, hostname, next, code 
 	http.Redirect(w, r, "https://"+hostWithPort(hostname, r.Host)+internal+"grant?"+query.Encode(), http.StatusSeeOther)
 }
 
+func hasCapability(header, capName string) bool {
+	for _, item := range strings.Split(header, ",") {
+		if strings.EqualFold(strings.TrimSpace(item), capName) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("X-Lanrelay-Device")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -329,24 +338,34 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	localTLS := hasCapability(r.Header.Get("X-Lanrelay-Caps"), agentCapLocalTLS)
 	transport := &http.Transport{
-		MaxIdleConns:          128,
-		MaxIdleConnsPerHost:   64,
+		MaxIdleConns:          256,
+		MaxIdleConnsPerHost:   128,
 		IdleConnTimeout:       180 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		WriteBufferSize:       64 << 10,
 		ReadBufferSize:        64 << 10,
-		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true},
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true,
+			ClientSessionCache: tls.NewLRUClientSessionCache(128),
+		},
 		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
 			return openTarget(ctx, session, address)
 		},
+	}
+	if localTLS {
+		transport.DialTLSContext = func(ctx context.Context, _, address string) (net.Conn, error) {
+			return openTarget(ctx, session, tlsTargetPrefix+address)
+		}
 	}
 	tunnel := &deviceTunnel{
 		session:   session,
 		transport: transport,
 		version:   sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
 		platform:  sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
+		localTLS:  localTLS,
 	}
 	tunnel.proxy = newTunnelProxy(tunnel)
 	defer tunnel.close()
