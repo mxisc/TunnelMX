@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -67,13 +68,31 @@ func reconnect(ctx context.Context, client *http.Client, address string, config 
 	agentCtx, agentCancel := context.WithCancel(ctx)
 	defer agentCancel()
 	updateTrigger := make(chan struct{}, 1)
+	routesTrigger := make(chan struct{}, 1)
 	var updaterWG sync.WaitGroup
-	updaterWG.Add(1)
+	updaterWG.Add(2)
 	go func() {
 		defer updaterWG.Done()
 		runAgentUpdater(agentCtx, agentCancel, client, config, updateTrigger)
 	}()
+	go func() {
+		defer updaterWG.Done()
+		runAgentRoutesSync(agentCtx, client, config, routesTrigger)
+	}()
 	defer updaterWG.Wait()
+
+	triggerRoutes := func() {
+		select {
+		case routesTrigger <- struct{}{}:
+		default:
+		}
+	}
+	triggerUpdate := func() {
+		select {
+		case updateTrigger <- struct{}{}:
+		default:
+		}
+	}
 
 	wait := time.Second
 	enrolled := !config.Enroll
@@ -87,12 +106,7 @@ func reconnect(ctx context.Context, client *http.Client, address string, config 
 			}
 		}
 		if err == nil {
-			err = agentSession(agentCtx, client, address, config, func() {
-				select {
-				case updateTrigger <- struct{}{}:
-				default:
-				}
-			})
+			err = agentSession(agentCtx, client, address, config, triggerRoutes, triggerUpdate, triggerRoutes)
 			if config.Enroll && time.Since(start) <= time.Minute {
 				enrolled = false
 			}
@@ -224,7 +238,105 @@ func fetchAgentUpdatePolicy(ctx context.Context, client *http.Client, config age
 	return policy, nil
 }
 
-func agentSession(ctx context.Context, client *http.Client, address string, config agentConfig, onUpdate func()) error {
+const controlRoutesCommand = "__tunnelmx_control__:routes"
+
+func agentRoutesFilePath() string {
+	if p := strings.TrimSpace(os.Getenv("LANRELAY_ROUTES_FILE")); p != "" {
+		return p
+	}
+	return filepath.Join(os.TempDir(), "lanrelay-routes.json")
+}
+
+func writeAgentRoutesCache(routes []deviceRouteItem) error {
+	if routes == nil {
+		routes = []deviceRouteItem{}
+	}
+	raw, err := json.Marshal(routes)
+	if err != nil {
+		return err
+	}
+	targetPath := agentRoutesFilePath()
+	dir := filepath.Dir(targetPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".lanrelay-routes-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(append(raw, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpName, 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, targetPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func fetchAgentRoutes(ctx context.Context, client *http.Client, config agentConfig) ([]deviceRouteItem, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, config.Server+internal+"routes", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+config.Token)
+	req.Header.Set("X-Lanrelay-Device", config.Device)
+	res, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("routes sync HTTP %d", res.StatusCode)
+	}
+	var payload deviceRoutesResponse
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&payload); err != nil {
+		return nil, err
+	}
+	return payload.Routes, nil
+}
+
+func runAgentRoutesSync(ctx context.Context, controlClient *http.Client, config agentConfig, trigger <-chan struct{}) {
+	syncOnce := func() {
+		routes, err := fetchAgentRoutes(ctx, controlClient, config)
+		if err != nil {
+			return
+		}
+		if err := writeAgentRoutesCache(routes); err != nil {
+			log.Printf("write routes cache: %v", err)
+		}
+	}
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-trigger:
+			syncOnce()
+		case <-ticker.C:
+			syncOnce()
+		}
+	}
+}
+
+func agentSession(ctx context.Context, client *http.Client, address string, config agentConfig, onConnected, onUpdate, onRoutes func()) error {
 	handshake, cancel := context.WithTimeout(ctx, 10*time.Second)
 	ws, _, err := websocket.Dial(handshake, address, &websocket.DialOptions{
 		HTTPClient: client,
@@ -247,6 +359,9 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 	}
 	defer session.Close()
 	log.Printf("tunnel connected for device %s", config.Device)
+	if onConnected != nil {
+		onConnected()
+	}
 	slots := make(chan struct{}, 256)
 	for {
 		stream, err := session.AcceptStreamWithContext(ctx)
@@ -257,7 +372,7 @@ func agentSession(ctx context.Context, client *http.Client, address string, conf
 		case slots <- struct{}{}:
 			go func() {
 				defer func() { <-slots }()
-				bridgeTarget(ctx, stream, onUpdate)
+				bridgeTarget(ctx, stream, onUpdate, onRoutes)
 			}()
 		default:
 			_ = stream.Close()
@@ -356,7 +471,7 @@ func copyPooled(dst io.Writer, src io.Reader) (int64, error) {
 	return io.CopyBuffer(writerOnly{dst}, src, *bufPtr)
 }
 
-func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
+func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate, onRoutes func()) {
 	defer stream.Close()
 	_ = stream.SetReadDeadline(time.Now().Add(7 * time.Second))
 	reader := headerReaderPool.Get().(*bufio.Reader)
@@ -374,6 +489,13 @@ func bridgeTarget(ctx context.Context, stream net.Conn, onUpdate func()) {
 		_, _ = stream.Write([]byte{0})
 		if onUpdate != nil {
 			onUpdate()
+		}
+		return
+	}
+	if address == controlRoutesCommand {
+		_, _ = stream.Write([]byte{0})
+		if onRoutes != nil {
+			onRoutes()
 		}
 		return
 	}

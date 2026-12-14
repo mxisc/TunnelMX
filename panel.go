@@ -332,6 +332,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	data.Routes = maps.Clone(data.Routes)
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
 	var revoke string
+	var notifyRoutes []string
 	location := "/"
 	var err error
 
@@ -425,9 +426,16 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("域名过长")
 			break
 		}
+		if prev, existed := data.Routes[fullHost]; existed && prev.Device != "" && prev.Device != deviceID {
+			notifyRoutes = append(notifyRoutes, prev.Device)
+		}
 		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret()}
+		notifyRoutes = append(notifyRoutes, deviceID)
 		location = "/#routes"
 	case "route-delete":
+		if prev, existed := data.Routes[hostname]; existed && prev.Device != "" {
+			notifyRoutes = append(notifyRoutes, prev.Device)
+		}
 		delete(data.Routes, hostname)
 		location = "/#routes"
 	default:
@@ -452,6 +460,9 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		if tunnel != nil {
 			go tunnel.close()
 		}
+	}
+	for _, targetDevice := range notifyRoutes {
+		go a.pushDeviceRoutes(targetDevice)
 	}
 	http.Redirect(w, r, location, http.StatusSeeOther)
 }

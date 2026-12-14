@@ -12,9 +12,9 @@ return view.extend({
 					return JSON.parse(res.stdout);
 				} catch (e) {}
 			}
-			return { running: false, version: '', server: '', device: '' };
+			return { running: false, version: '', device: '', routes: [] };
 		}).catch(function() {
-			return { running: false, version: '', server: '', device: '' };
+			return { running: false, version: '', device: '', routes: [] };
 		});
 	},
 
@@ -35,7 +35,7 @@ return view.extend({
 		var statusEl = document.getElementById('tunnelmx-running');
 		var verEl = document.getElementById('tunnelmx-version');
 		var devEl = document.getElementById('tunnelmx-device');
-		var srvEl = document.getElementById('tunnelmx-server');
+		var routesEl = document.getElementById('tunnelmx-routes');
 
 		if (statusEl) {
 			statusEl.textContent = data.running ? _('运行中') : _('未运行');
@@ -44,16 +44,30 @@ return view.extend({
 		}
 		if (verEl) verEl.textContent = data.version || '-';
 		if (devEl) devEl.textContent = data.device || _('尚未登记');
-		if (srvEl) {
-			srvEl.textContent = '';
-			if (data.server && data.server.indexOf('https://') === 0) {
-				srvEl.appendChild(E('a', {
-					href: data.server,
-					target: '_blank',
-					rel: 'noopener noreferrer'
-				}, data.server));
+		if (routesEl) {
+			routesEl.textContent = '';
+			var items = Array.isArray(data.routes) ? data.routes : [];
+			var urls = [];
+			for (var i = 0; i < items.length; i++) {
+				var item = items[i];
+				var url = item && typeof item.url === 'string' ? item.url : '';
+				if (url.indexOf('https://') === 0) {
+					urls.push(url);
+				}
+			}
+			if (urls.length > 0) {
+				var wrap = E('div', { 'style': 'display: flex; flex-direction: column; gap: 4px;' }, urls.map(function(u) {
+					return E('a', {
+						href: u,
+						target: '_blank',
+						rel: 'noopener noreferrer'
+					}, u);
+				}));
+				routesEl.appendChild(wrap);
+			} else if (data.running) {
+				routesEl.appendChild(E('span', { 'style': 'color: #64748b;' }, _('尚未配置')));
 			} else {
-				srvEl.textContent = data.server || '-';
+				routesEl.textContent = '-';
 			}
 		}
 	},
@@ -81,7 +95,7 @@ return view.extend({
 					makeRow(_('运行状态'), 'tunnelmx-running'),
 					makeRow(_('客户端版本'), 'tunnelmx-version'),
 					makeRow(_('设备 ID'), 'tunnelmx-device'),
-					makeRow(_('控制面板地址'), 'tunnelmx-server')
+					makeRow(_('远程访问域名'), 'tunnelmx-routes')
 				]),
 				E('div', { 'class': 'cbi-page-actions', 'style': 'margin-top: 16px; display: flex; gap: 8px;' }, [
 					E('button', {

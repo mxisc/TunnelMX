@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
 	"log"
 	"mime"
@@ -12,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +43,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.enroll(w, r)
 		case internal + "update":
 			a.updateEndpoint(w, r)
+		case internal + "routes":
+			a.deviceRoutesEndpoint(w, r)
 		case internal + "build":
 			serveBrowserPage(w, r, a.buildHTTP, a.panel)
 		case internal + "app.css":
@@ -599,4 +603,77 @@ func (a *app) forward(tunnel *deviceTunnel, mapping route, target *url.URL, publ
 	}
 	ctx := context.WithValue(r.Context(), proxyRouteKey{}, proxyRoute{target: target, publicHost: publicHost})
 	proxy.ServeHTTP(w, r.WithContext(ctx))
+}
+
+type deviceRouteItem struct {
+	Hostname string `json:"hostname"`
+	URL      string `json:"url"`
+	Target   string `json:"target,omitempty"`
+}
+
+type deviceRoutesResponse struct {
+	Routes []deviceRouteItem `json:"routes"`
+}
+
+func (a *app) deviceRoutesEndpoint(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !a.enrollLimiter.allow(r) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "too many route requests", http.StatusTooManyRequests)
+		return
+	}
+	id := r.Header.Get("X-Lanrelay-Device")
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+
+	a.mu.RLock()
+	current, exists := a.data.Devices[id]
+	valid := ok && exists && current.Review == "" && subtle.ConstantTimeCompare([]byte(current.Hash), []byte(digest(token))) == 1
+	var routes []deviceRouteItem
+	if valid {
+		routes = make([]deviceRouteItem, 0)
+		for host, mapping := range a.data.Routes {
+			if mapping.Device == id {
+				routes = append(routes, deviceRouteItem{
+					Hostname: host,
+					URL:      "https://" + host,
+					Target:   mapping.Target,
+				})
+			}
+		}
+	}
+	a.mu.RUnlock()
+
+	if !valid {
+		http.Error(w, "设备凭据无效", http.StatusUnauthorized)
+		return
+	}
+	sort.Slice(routes, func(i, j int) bool {
+		return routes[i].Hostname < routes[j].Hostname
+	})
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(deviceRoutesResponse{Routes: routes})
+}
+
+func (a *app) pushDeviceRoutes(deviceID string) {
+	a.mu.RLock()
+	tunnel := a.tunnels[deviceID]
+	a.mu.RUnlock()
+	if tunnel == nil || tunnel.session == nil || tunnel.session.IsClosed() {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stream, err := tunnel.session.OpenStream()
+	if err != nil {
+		return
+	}
+	defer stream.Close()
+	stop := context.AfterFunc(ctx, func() { _ = stream.SetDeadline(time.Now()) })
+	defer stop()
+	_ = exchangeTarget(stream, controlRoutesCommand)
 }

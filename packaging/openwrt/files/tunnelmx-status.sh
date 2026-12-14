@@ -1,7 +1,7 @@
 #!/bin/sh
 
 AGENT_CFG="${LANRELAY_AGENT_CFG:-/etc/lanrelay/agent.json}"
-BOOT_CFG="${LANRELAY_BOOT_CFG:-/etc/lanrelay/bootstrap.json}"
+ROUTES_FILE="${LANRELAY_ROUTES_FILE:-/tmp/lanrelay-routes.json}"
 INIT_SCRIPT="${LANRELAY_INIT_SCRIPT:-/etc/init.d/lanrelay}"
 BIN_PATH="${LANRELAY_BIN:-/usr/bin/lanrelay}"
 
@@ -28,14 +28,18 @@ json_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n'
 }
 
-server=$(extract_field "$AGENT_CFG" "server")
-if [ -z "$server" ]; then
-  server=$(extract_field "$BOOT_CFG" "server")
-fi
 device=$(extract_field "$AGENT_CFG" "device")
 
-printf '{"running":%s,"version":"%s","server":"%s","device":"%s"}\n' \
+routes="[]"
+if [ -r "$ROUTES_FILE" ]; then
+  raw_routes=$(tr -d '\r\n' < "$ROUTES_FILE" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  case "$raw_routes" in
+    \[*\]) routes="$raw_routes" ;;
+  esac
+fi
+
+printf '{"running":%s,"version":"%s","device":"%s","routes":%s}\n' \
   "$running" \
   "$(json_escape "$version")" \
-  "$(json_escape "$server")" \
-  "$(json_escape "$device")"
+  "$(json_escape "$device")" \
+  "$routes"
