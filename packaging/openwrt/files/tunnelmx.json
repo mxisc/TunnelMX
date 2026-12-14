@@ -5,7 +5,7 @@
   "entry": "/cgi-bin/luci/admin/services/tunnelmx",
   "author": "TunnelMX",
   "website": "",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "release": 1,
   "arch": ["all"],
   "description": "TunnelMX 内网穿透客户端",
