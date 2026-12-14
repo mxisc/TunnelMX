@@ -252,7 +252,7 @@ func (s *auditStore) snapshotRows() []auditRow {
 		e := copied[i]
 		local := e.Time.Local()
 		rows = append(rows, auditRow{
-			TimeShort:     local.Format("01-02 15:04:05"),
+			TimeShort:     local.Format("2006-01-02 15:04:05"),
 			TimeFull:      local.Format("2006-01-02 15:04:05 MST"),
 			Category:      e.Category,
 			CategoryLabel: auditCategoryLabel(e.Category),

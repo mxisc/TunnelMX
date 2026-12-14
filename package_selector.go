@@ -298,7 +298,7 @@ const packageSelectorScript = pjaxScript + `
 
     (() => {
       const searchInput = document.getElementById("audit-search");
-      const filterButtons = Array.from(document.querySelectorAll("[data-audit-filter]"));
+      const filterSelect = document.getElementById("audit-filter");
       const auditRows = Array.from(document.querySelectorAll("[data-audit-row]"));
       const emptyHint = document.getElementById("audit-filter-empty");
       if (!auditRows.length) return;
@@ -306,16 +306,16 @@ const packageSelectorScript = pjaxScript + `
       if (searchInput && savedAuditSearch) {
         searchInput.value = savedAuditSearch;
       }
-      if (!filterButtons.some(btn => (btn.dataset.auditFilter || "all") === savedAuditFilter)) {
-        savedAuditFilter = "all";
-      }
-      let activeFilter = savedAuditFilter;
-      for (const btn of filterButtons) {
-        btn.classList.toggle("is-active", (btn.dataset.auditFilter || "all") === activeFilter);
+      if (filterSelect) {
+        if (!Array.from(filterSelect.options).some(opt => opt.value === savedAuditFilter)) {
+          savedAuditFilter = "all";
+        }
+        filterSelect.value = savedAuditFilter;
       }
 
       const applyAuditFilter = () => {
         const q = (searchInput?.value || "").trim().toLowerCase();
+        const activeFilter = filterSelect ? filterSelect.value : "all";
         savedAuditSearch = searchInput?.value || "";
         savedAuditFilter = activeFilter;
         let visible = 0;
@@ -332,15 +332,7 @@ const packageSelectorScript = pjaxScript + `
       };
 
       searchInput?.addEventListener("input", applyAuditFilter, { signal });
-      for (const btn of filterButtons) {
-        btn.addEventListener("click", () => {
-          activeFilter = btn.dataset.auditFilter || "all";
-          for (const other of filterButtons) {
-            other.classList.toggle("is-active", other === btn);
-          }
-          applyAuditFilter();
-        }, { signal });
-      }
+      filterSelect?.addEventListener("change", applyAuditFilter, { signal });
       applyAuditFilter();
     })();
   }

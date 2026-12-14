@@ -511,14 +511,16 @@ const viewsHTML = `
           {{if .AuditLogs}}
           <div class="toolbar">
             <label class="search-box">{{template "i-search"}}<input id="audit-search" type="search" placeholder="搜索事件、对象、IP 或详情..."></label>
-            <div class="filter-pills" role="group" aria-label="按日志类型筛选">
-              <button type="button" class="filter-pill is-active" data-audit-filter="all">全部 ({{len .AuditLogs}})</button>
-              <button type="button" class="filter-pill" data-audit-filter="auth">登录鉴权</button>
-              <button type="button" class="filter-pill" data-audit-filter="device">设备隧道</button>
-              <button type="button" class="filter-pill" data-audit-filter="route">域名映射</button>
-              <button type="button" class="filter-pill" data-audit-filter="system">系统更新</button>
-              <button type="button" class="filter-pill" data-audit-filter="warn">异常警告</button>
-            </div>
+            <span class="select audit-filter-select">
+              <select id="audit-filter" aria-label="按日志类型筛选">
+                <option value="all">全部</option>
+                <option value="auth">登录鉴权</option>
+                <option value="device">设备隧道</option>
+                <option value="route">域名映射</option>
+                <option value="system">系统更新</option>
+                <option value="warn">异常警告</option>
+              </select>{{template "i-chevron"}}
+            </span>
           </div>
           <div class="audit-table">
             <div class="audit-head"><span>时间</span><span>分类</span><span>事件与对象</span><span>来源 IP</span><span>详情</span></div>

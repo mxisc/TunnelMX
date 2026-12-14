@@ -501,9 +501,12 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .dev-actions > form{display:inline-flex;align-items:center;gap:8px;margin:0}
 
 /* ---------- audit table ---------- */
+.audit-filter-select{flex:0 0 160px}
+.audit-filter-select select{height:34px;font-size:13px}
 .audit-table{flex:1;display:flex;flex-direction:column}
-.audit-head,.audit-row{display:grid;grid-template-columns:126px 96px minmax(0,1.2fr) 130px minmax(0,1.4fr);
+.audit-head,.audit-row{display:grid;grid-template-columns:168px 100px minmax(0,1.3fr) 140px minmax(0,1.2fr);
   align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--border)}
+.audit-row > :first-child code{white-space:nowrap}
 .audit-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
 .audit-row{font-size:13px;transition:background .14s ease}
 .audit-row:hover{background:var(--surface-hover)}
@@ -651,6 +654,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
   .metric-cell{padding:12px 14px;gap:10px}
   .metric-icon{width:32px;height:32px;border-radius:9px}
   .metric-body strong{font-size:18px}
+  .audit-filter-select{flex:1 1 100%}
   .card-head,.card-body,.card-bar,.card-section,.provider > summary,.provider-form{padding-left:15px;padding-right:15px}
   .row{padding:12px 15px;flex-wrap:wrap}
   .row-side{width:100%;justify-content:space-between}
