@@ -523,12 +523,12 @@ const viewsHTML = `
             </span>
           </div>
           <div class="audit-table">
-            <div class="audit-head"><span>时间</span><span>分类</span><span>事件与对象</span><span>来源 IP</span><span>详情</span></div>
+            <div class="audit-head"><span>时间</span><span>分类</span><span>来源 IP</span><span>事件与对象</span><span>详情</span></div>
             {{range .AuditLogs}}<div class="audit-row {{if eq .Level "error"}}is-error{{else if eq .Level "warn"}}is-warn{{end}}" data-audit-row data-audit-cat="{{.Category}}" data-audit-level="{{.Level}}" data-audit-search="{{.Event}} {{.Actor}} {{.Target}} {{.IP}} {{.Detail}} {{.CategoryLabel}}">
               <div><code class="mono" title="{{.TimeFull}}">{{.TimeShort}}</code></div>
               <div><span class="status {{if eq .Level "error"}}danger{{else if eq .Level "warn"}}pending{{else}}info{{end}}">{{.CategoryLabel}}</span></div>
+              <div class="audit-ip">{{if .IP}}<code class="mono">{{.IP}}</code>{{else}}<small class="mono">—</small>{{end}}</div>
               <div class="audit-event"><b>{{.Event}}</b>{{if .Target}}<span class="tag">{{.Target}}</span>{{end}}{{if .Actor}}<small class="muted-inline">{{.Actor}}</small>{{end}}</div>
-              <div>{{if .IP}}<code class="mono">{{.IP}}</code>{{else}}<small class="mono">—</small>{{end}}</div>
               <div class="audit-detail">{{if .Detail}}{{.Detail}}{{else}}<small class="mono">—</small>{{end}}</div>
             </div>{{end}}
             <div class="empty" id="audit-filter-empty" hidden><span class="empty-icon">{{template "i-search"}}</span><b>没有匹配的审计记录</b></div>

@@ -504,7 +504,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .audit-filter-select{flex:0 0 160px}
 .audit-filter-select select{height:34px;font-size:13px}
 .audit-table{flex:1;display:flex;flex-direction:column}
-.audit-head,.audit-row{display:grid;grid-template-columns:168px 100px minmax(0,1.3fr) 140px minmax(0,1.2fr);
+.audit-head,.audit-row{display:grid;grid-template-columns:168px 100px 148px minmax(0,1.1fr) minmax(0,1.5fr);
   align-items:center;gap:14px;padding:11px 20px;border-bottom:1px solid var(--border)}
 .audit-row > :first-child code{white-space:nowrap}
 .audit-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
@@ -513,6 +513,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .audit-row.is-warn{box-shadow:inset 3px 0 0 var(--amber-dot);background:rgba(245,158,11,.03)}
 .audit-row.is-error{box-shadow:inset 3px 0 0 var(--red);background:rgba(239,68,68,.03)}
 .audit-row[hidden]{display:none}
+.audit-ip{min-width:0;overflow-wrap:anywhere}
 .audit-event{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .audit-event b{font-weight:600;color:var(--ink)}
 .muted-inline{font-size:12px;color:var(--muted)}
