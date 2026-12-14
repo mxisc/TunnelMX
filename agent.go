@@ -58,6 +58,7 @@ func runAgent(ctx context.Context, args []string) error {
 	if exePath, err := os.Executable(); err == nil {
 		cleanupStaleUpdateFiles(exePath)
 	}
+	syncOpenWrtAssets()
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}}
