@@ -243,17 +243,14 @@ const viewsHTML = `
             </div>
           </div>
           <div class="dev-table">
-            <div class="dev-head"><span>设备</span><span>版本与平台</span><span>状态</span><span>操作</span></div>
+            <div class="dev-head"><span>设备</span><span>版本</span><span>平台</span><span>状态</span><span>操作</span></div>
             {{range .Devices}}{{if ne .Review "rejected"}}<div class="dev-row {{if eq .Review "pending"}}is-pending{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}}">
               <div class="row-main">
                 <span class="avatar {{if .Online}}green{{else if eq .Review "pending"}}amber{{end}}">{{initial .Name}}</span>
                 <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><code>{{.ID}}</code>{{if .UpdateStatus}}<span class="tag">{{.UpdateStatus}}</span>{{end}}</div></div>
               </div>
-              <div class="dev-ver">
-                {{if .Version}}<span class="tag">{{.Version}}</span>{{end}}
-                {{if .Platform}}<span class="tag">{{.Platform}}</span>{{end}}
-                {{if and (not .Version) (not .Platform)}}<small class="mono">—</small>{{end}}
-              </div>
+              <div class="dev-ver">{{if .Version}}<span class="tag">{{.Version}}</span>{{else}}<small class="mono">—</small>{{end}}</div>
+              <div class="dev-ver">{{if .Platform}}<span class="tag">{{.Platform}}</span>{{else}}<small class="mono">—</small>{{end}}</div>
               <div>
                 {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
               </div>

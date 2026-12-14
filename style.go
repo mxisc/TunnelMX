@@ -483,7 +483,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .filter-pill:hover{background:var(--surface-hover);color:var(--ink)}
 .filter-pill.is-active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .dev-table{flex:1;display:flex;flex-direction:column}
-.dev-head,.dev-row{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 100px 240px;
+.dev-head,.dev-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(90px,.55fr) minmax(110px,.65fr) 96px 240px;
   align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--border)}
 .dev-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
 .dev-head > :last-child{text-align:right}
