@@ -51,6 +51,7 @@ func (a *app) effectiveBruteForceSettings() bruteForceSettings {
 
 type bruteEntry struct {
 	failures     int
+	inFlight     int
 	windowStart  time.Time
 	lastFail     time.Time
 	blockedAt    time.Time
@@ -85,7 +86,7 @@ func (g *bruteGuard) pruneLocked(now time.Time, window time.Duration) {
 		return
 	}
 	for k, e := range g.entries {
-		if now.Before(e.blockedUntil) {
+		if e.inFlight > 0 || now.Before(e.blockedUntil) {
 			continue
 		}
 		if e.blockedUntil.IsZero() && now.Sub(e.windowStart) < window {
@@ -97,6 +98,9 @@ func (g *bruteGuard) pruneLocked(now time.Time, window time.Duration) {
 		var oldestKey string
 		var oldestTime time.Time
 		for k, e := range g.entries {
+			if e.inFlight > 0 {
+				continue
+			}
 			if oldestKey == "" || e.lastFail.Before(oldestTime) {
 				oldestKey = k
 				oldestTime = e.lastFail
@@ -109,61 +113,94 @@ func (g *bruteGuard) pruneLocked(now time.Time, window time.Duration) {
 	}
 }
 
-func (g *bruteGuard) check(ip string, cfg bruteForceSettings, isGuest bool) (bool, time.Duration) {
+func (g *bruteGuard) beginAttempt(ip string, cfg bruteForceSettings, isGuest bool) bool {
 	if g == nil || !cfg.Enabled || (isGuest && !cfg.ProtectGuest) || ip == "" {
-		return false, 0
-	}
-	now := time.Now()
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	e, ok := g.entries[ip]
-	if !ok {
-		return false, 0
-	}
-	if now.Before(e.blockedUntil) {
-		return true, e.blockedUntil.Sub(now)
-	}
-	return false, 0
-}
-
-func (g *bruteGuard) recordFailure(ip, reason, target string, cfg bruteForceSettings, isGuest bool) (justBlocked bool, attemptsLeft int, lockFor time.Duration) {
-	if g == nil || !cfg.Enabled || (isGuest && !cfg.ProtectGuest) || ip == "" {
-		return false, 0, 0
+		return true
 	}
 	now := time.Now()
 	window := time.Duration(cfg.WindowMins) * time.Minute
-	lockDur := time.Duration(cfg.LockMinutes) * time.Minute
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.pruneLocked(now, window)
 
-	e, ok := g.entries[ip]
-	if !ok || (!e.blockedUntil.IsZero() && !now.Before(e.blockedUntil)) || now.Sub(e.windowStart) >= window {
+	e := g.entries[ip]
+	if now.Before(e.blockedUntil) {
+		return false
+	}
+	if (!e.blockedUntil.IsZero() && !now.Before(e.blockedUntil)) ||
+		(e.inFlight == 0 && !e.windowStart.IsZero() && now.Sub(e.windowStart) >= window) {
 		e = bruteEntry{windowStart: now}
+	}
+	if e.failures+e.inFlight >= cfg.MaxFailures {
+		return false
+	}
+	if e.windowStart.IsZero() {
+		e.windowStart = now
+	}
+	e.inFlight++
+	g.entries[ip] = e
+	return true
+}
+
+func (g *bruteGuard) cancelAttempt(ip string) {
+	if g == nil || ip == "" {
+		return
+	}
+	g.mu.Lock()
+	if e, ok := g.entries[ip]; ok {
+		if e.inFlight > 0 {
+			e.inFlight--
+		}
+		if e.inFlight == 0 && e.failures == 0 && e.blockedUntil.IsZero() {
+			delete(g.entries, ip)
+		} else {
+			g.entries[ip] = e
+		}
+	}
+	g.mu.Unlock()
+}
+
+func (g *bruteGuard) finishAttempt(ip, reason, target string, success bool, cfg bruteForceSettings, isGuest bool) bool {
+	if g == nil || !cfg.Enabled || (isGuest && !cfg.ProtectGuest) || ip == "" {
+		return false
+	}
+	now := time.Now()
+	window := time.Duration(cfg.WindowMins) * time.Minute
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	e := g.entries[ip]
+	if e.inFlight > 0 {
+		e.inFlight--
+	}
+	if success {
+		e.failures = 0
+		e.blockedAt = time.Time{}
+		e.blockedUntil = time.Time{}
+		if e.inFlight == 0 {
+			delete(g.entries, ip)
+		} else {
+			g.entries[ip] = e
+		}
+		return false
+	}
+	if e.windowStart.IsZero() || (e.failures == 0 && now.Sub(e.windowStart) >= window) {
+		e.windowStart = now
 	}
 	e.failures++
 	e.lastFail = now
 	e.reason = reason
 	e.target = target
 
-	if e.failures >= cfg.MaxFailures {
+	if e.failures >= cfg.MaxFailures && (e.blockedUntil.IsZero() || !now.Before(e.blockedUntil)) {
 		e.blockedAt = now
-		e.blockedUntil = now.Add(lockDur)
+		e.blockedUntil = now.Add(time.Duration(cfg.LockMinutes) * time.Minute)
 		g.entries[ip] = e
-		return true, 0, lockDur
+		return true
 	}
 	g.entries[ip] = e
-	return false, cfg.MaxFailures - e.failures, 0
-}
-
-func (g *bruteGuard) recordSuccess(ip string) {
-	if g == nil || ip == "" {
-		return
-	}
-	g.mu.Lock()
-	delete(g.entries, ip)
-	g.mu.Unlock()
+	return false
 }
 
 func (g *bruteGuard) unblock(ip string) bool {
@@ -259,10 +296,6 @@ func formatLockDuration(d time.Duration) string {
 		return fmt.Sprintf("%d 小时", hours)
 	}
 	return fmt.Sprintf("%d 小时 %d 分钟", hours, remMins)
-}
-
-func formatBruteBlockedMessage(rem time.Duration) string {
-	return "登录失败次数过多，当前 IP 已被临时封禁，请 " + formatLockDuration(rem) + " 后再试"
 }
 
 // saveBruteForceSettings runs under a.saveMu after admin session and CSRF checks.

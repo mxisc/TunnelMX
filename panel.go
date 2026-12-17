@@ -84,17 +84,8 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet && !signedIn {
-		loginErr := failure.message
-		if loginErr == "" {
-			a.mu.RLock()
-			bfCfg := a.effectiveBruteForceSettings()
-			a.mu.RUnlock()
-			if blocked, rem := a.brute.check(clientIP(r), bfCfg, false); blocked {
-				loginErr = formatBruteBlockedMessage(rem)
-			}
-		}
 		nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
-		renderStatus(w, "login", page{LoginError: loginErr, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, failure.status)
+		renderStatus(w, "login", page{LoginError: failure.message, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, failure.status)
 		return
 	}
 	if r.Method == http.MethodGet {
