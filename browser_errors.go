@@ -112,6 +112,8 @@ func panelErrorSection(r *http.Request) string {
 		return "system"
 	case strings.HasPrefix(action, "update-") && action != "update-push-device":
 		return "system"
+	case strings.HasPrefix(action, "bruteforce-"):
+		return "system"
 	case r.URL.Path == internal+"build", action == "build-delete":
 		return "packages"
 	default:

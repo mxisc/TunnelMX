@@ -37,6 +37,7 @@ type state struct {
 	Guests               map[string]guestAccount `json:",omitempty"`
 	Pipeline             *pipelineSettings       `json:",omitempty"`
 	Update               *updateSettings         `json:",omitempty"`
+	BruteForce           *bruteForceSettings     `json:",omitempty"`
 	Admin                string
 	Domain               string
 	AdminHash            string
@@ -136,6 +137,7 @@ type app struct {
 	socialFlows    map[string]socialFlow
 	build          *buildService
 	audit          *auditStore
+	brute          *bruteGuard
 	updateState    updateCache
 	updateChecking atomic.Bool
 	restartFn      func(string, []string) error
@@ -185,6 +187,7 @@ func newApp(path string, data state) *app {
 		updateClient:   newUpdateHTTPClient(),
 		build:          configuredBuildService(data.Pipeline),
 		audit:          newAuditStore(path),
+		brute:          newBruteGuard(),
 		data:           data,
 		routeTargets:   buildRouteTargets(data.Routes),
 		file:           path,

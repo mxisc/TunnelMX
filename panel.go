@@ -45,7 +45,10 @@ type page struct {
 	UpdateEnabled, UpdateAutoCheck, UpdateAllowServer  bool
 	UpdateInterval                                     int
 	UpdateChannel, UpdatePublicKey                     string
-	UpdateProxy, UpdateNotice                          string
+	UpdateProxy, UpdateNotice, SecurityNotice          string
+	BruteEnabled, BruteProtectGuest                    bool
+	BruteMaxFailures, BruteWindowMins, BruteLockMinutes int
+	BlockedIPs                                         []bruteBlockedRow
 	UpdateLatestVersion, UpdateLatestNotes             string
 	UpdateCheckedAt, UpdateLastError                   string
 	UpdatePlatforms                                    []string
@@ -81,8 +84,17 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet && !signedIn {
+		loginErr := failure.message
+		if loginErr == "" {
+			a.mu.RLock()
+			bfCfg := a.effectiveBruteForceSettings()
+			a.mu.RUnlock()
+			if blocked, rem := a.brute.check(clientIP(r), bfCfg, false); blocked {
+				loginErr = formatBruteBlockedMessage(rem)
+			}
+		}
 		nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
-		renderStatus(w, "login", page{LoginError: failure.message, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, failure.status)
+		renderStatus(w, "login", page{LoginError: loginErr, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, failure.status)
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -102,6 +114,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			CurrentVersion:  appVersion,
 			CurrentPlatform: currentPlatformKey(),
 			UpdateNotice:    r.URL.Query().Get("update"),
+			SecurityNotice:  r.URL.Query().Get("sec"),
 		}
 		for key, value := range a.data.Devices {
 			tunnel := a.tunnels[key]
@@ -159,7 +172,14 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		service := a.build
 		uCfg := a.effectiveUpdateSettings()
 		uCache := a.updateState
+		bfCfg := a.effectiveBruteForceSettings()
 		a.mu.Unlock()
+		view.BruteEnabled = bfCfg.Enabled
+		view.BruteProtectGuest = bfCfg.ProtectGuest
+		view.BruteMaxFailures = bfCfg.MaxFailures
+		view.BruteWindowMins = bfCfg.WindowMins
+		view.BruteLockMinutes = bfCfg.LockMinutes
+		view.BlockedIPs = a.brute.snapshotBlocked()
 		view.UpdateEnabled = uCfg.Enabled
 		view.AuditLogs = a.audit.snapshotRows()
 		view.UpdateAutoCheck = uCfg.AutoCheck
@@ -270,9 +290,11 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			renderStatus(w, "login", page{LoginError: "会话已失效，请重新登录", LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, http.StatusUnauthorized)
 			return
 		}
-		status, result := a.checkLoginPassword(r, "login:admin", adminHash, r.PostForm.Get("password"))
+		status, result := a.checkLoginPassword(r, "login:admin", "管理后台", adminHash, r.PostForm.Get("password"))
 		if status != 0 {
-			a.recordAudit("auth", "warn", "管理员登录失败", "管理员", "", clientIP(r), result)
+			if status == http.StatusUnauthorized {
+				a.recordAudit("auth", "warn", "管理员登录失败", "管理员", "", clientIP(r), result)
+			}
 			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
 			renderStatus(w, "login", page{LoginError: result, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, status)
 			return
@@ -366,6 +388,15 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		return
 	case "update-save":
 		a.saveUpdateSettings(w, r)
+		return
+	case "bruteforce-save":
+		a.saveBruteForceSettings(w, r)
+		return
+	case "bruteforce-unblock":
+		a.unblockBruteIP(w, r)
+		return
+	case "bruteforce-clear":
+		a.clearBruteBans(w, r)
 		return
 	case "refresh-devices":
 		http.Redirect(w, r, "/#devices", http.StatusSeeOther)

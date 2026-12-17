@@ -441,6 +441,7 @@ const viewsHTML = `
             <div class="card-title"><span class="tile">{{template "i-sparkles"}}</span><div class="card-title-text"><h2>系统与安全</h2></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "saved"}}<span class="status online" role="status">配置已保存</span>{{else if eq .UpdateNotice "checked"}}<span class="status info" role="status">已刷新线上版本</span>{{else if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{else if eq .UpdateNotice "server"}}<span class="status info" role="status">Server 正在重启</span>{{end}}
+              {{if eq .SecurityNotice "saved"}}<span class="status online" role="status">防爆破设置已保存</span>{{else if eq .SecurityNotice "unblocked"}}<span class="status online" role="status">已解除 IP 封禁</span>{{else if eq .SecurityNotice "cleared"}}<span class="status online" role="status">已清空封禁列表</span>{{end}}
               {{if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
               {{if .UpdateEnabled}}<span class="status online">热更新已启用</span>{{else}}<span class="status">未启用</span>{{end}}
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="update-check">{{template "i-refresh"}}检查线上版本</button></form>
@@ -485,6 +486,48 @@ const viewsHTML = `
               <div class="form-actions"><button class="btn primary" name="action" value="update-save">保存热更新设置</button></div>
             </form>
           </div>
+          <div class="subhead">
+            <h3>登录防爆破</h3>
+            <div class="head-tools">
+              {{if .BruteEnabled}}<span class="status online">已启用</span>{{else}}<span class="status">已关闭</span>{{end}}
+              {{if len .BlockedIPs}}<span class="status danger">已封禁 {{len .BlockedIPs}} 个 IP</span>{{end}}
+            </div>
+          </div>
+          <div class="card-section">
+            <form method="post" action="/" class="form stack" autocomplete="off"><input type="hidden" name="csrf" value="{{.CSRF}}">
+              <div class="check-group">
+                <label class="check"><input type="checkbox" name="enabled" {{if .BruteEnabled}}checked{{end}}>启用登录防爆破</label>
+                <label class="check"><input type="checkbox" name="protect_guest" {{if .BruteProtectGuest}}checked{{end}}>同时保护访客密码登录</label>
+              </div>
+              <div class="form-cols cols-3">
+                <label class="field"><span class="label">失败次数阈值</span><input type="number" name="max_failures" value="{{.BruteMaxFailures}}" min="3" max="50" required></label>
+                <label class="field"><span class="label">统计窗口（分钟）</span><input type="number" name="window_mins" value="{{.BruteWindowMins}}" min="1" max="1440" required></label>
+                <label class="field"><span class="label">封禁时长（分钟）</span><input type="number" name="lock_minutes" value="{{.BruteLockMinutes}}" min="1" max="10080" required></label>
+              </div>
+              <div class="form-actions"><button class="btn primary" name="action" value="bruteforce-save">{{template "i-shield"}}保存防爆破设置</button></div>
+            </form>
+          </div>
+          {{if len .BlockedIPs}}
+          <div class="subhead">
+            <h3>当前封禁 IP</h3>
+            <form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn danger sm" name="action" value="bruteforce-clear">{{template "i-trash"}}全部解封</button></form>
+          </div>
+          <div class="list">
+          {{range .BlockedIPs}}<div class="row">
+            <div class="row-main">
+              <span class="avatar">{{template "i-lock"}}</span>
+              <div class="row-text"><code class="mono">{{.IP}}</code>
+                <div class="row-meta">{{if .Reason}}<span class="tag">{{.Reason}}</span>{{end}}{{if .Target}}<span class="tag">{{.Target}}</span>{{end}}<small class="muted-inline">失败 {{.Failures}} 次 · 剩余 {{.Remaining}} · 解封于 {{.ExpiresAt}}</small></div>
+              </div>
+            </div>
+            <div class="row-side">
+              <form method="post" action="/" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="ip" value="{{.IP}}">
+                <button class="btn secondary sm" name="action" value="bruteforce-unblock">{{template "i-check"}}解封</button>
+              </form>
+            </div>
+          </div>{{end}}
+          </div>
+          {{end}}
           <div class="subhead"><h3>管理员密码</h3></div>
           <div class="card-section">
             <form method="post" action="/" class="form stack" data-password-form="admin">

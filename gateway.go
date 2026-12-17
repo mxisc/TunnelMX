@@ -204,7 +204,15 @@ func parseForm(w http.ResponseWriter, r *http.Request, admin string) bool {
 	return true
 }
 
-func (a *app) checkLoginPassword(r *http.Request, scope, hash, password string) (int, string) {
+func (a *app) checkLoginPassword(r *http.Request, scope, target, hash, password string) (int, string) {
+	isGuest := scope != "login:admin"
+	ip := clientIP(r)
+	a.mu.RLock()
+	bfCfg := a.effectiveBruteForceSettings()
+	a.mu.RUnlock()
+	if blocked, rem := a.brute.check(ip, bfCfg, isGuest); blocked {
+		return http.StatusTooManyRequests, formatBruteBlockedMessage(rem)
+	}
 	if !a.loginLimiter.allow(r) {
 		return http.StatusTooManyRequests, "登录尝试过于频繁，请稍后重试"
 	}
@@ -216,8 +224,21 @@ func (a *app) checkLoginPassword(r *http.Request, scope, hash, password string) 
 	}
 	ok, migrated := a.verifyAuthCredential(scope, hash, password)
 	if !ok {
+		reason, actor := "管理员登录", "管理员"
+		if isGuest {
+			reason, actor = "访客密码登录", "访客"
+		}
+		justBlocked, left, lockFor := a.brute.recordFailure(ip, reason, target, bfCfg, isGuest)
+		if justBlocked {
+			a.recordAudit("auth", "error", "触发防爆破封禁", actor, target, ip, fmt.Sprintf("连续失败 %d 次，封禁 %d 分钟", bfCfg.MaxFailures, bfCfg.LockMinutes))
+			return http.StatusTooManyRequests, formatBruteBlockedMessage(lockFor)
+		}
+		if bfCfg.Enabled && (!isGuest || bfCfg.ProtectGuest) && left > 0 && left <= 3 {
+			return http.StatusUnauthorized, fmt.Sprintf("密码不正确（还可尝试 %d 次）", left)
+		}
 		return http.StatusUnauthorized, "密码不正确"
 	}
+	a.brute.recordSuccess(ip)
 	return 0, migrated
 }
 
@@ -230,6 +251,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	mapping, ok := a.data.Routes[hostname]
 	paused := ok && a.data.Devices[mapping.Device].Paused
+	bfCfg := a.effectiveBruteForceSettings()
 	viewerHash := a.data.ViewerHash
 	passwordEnabled := !a.data.DisableGuestPassword
 	methods := a.guestMethods(false)
@@ -255,6 +277,9 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		PreconnectOrigin: "https://" + redirectHost,
 	}
 	if r.Method == http.MethodGet {
+		if blocked, rem := a.brute.check(clientIP(r), bfCfg, true); blocked {
+			view.LoginError = formatBruteBlockedMessage(rem)
+		}
 		render(w, "visit", view)
 		return
 	}
@@ -266,9 +291,11 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	status, result := a.checkLoginPassword(r, "login:viewer", viewerHash, r.PostForm.Get("password"))
+	status, result := a.checkLoginPassword(r, "login:viewer", hostname, viewerHash, r.PostForm.Get("password"))
 	if status != 0 {
-		a.recordAudit("auth", "warn", "访客密码错误", "访客", hostname, clientIP(r), result)
+		if status == http.StatusUnauthorized {
+			a.recordAudit("auth", "warn", "访客密码错误", "访客", hostname, clientIP(r), result)
+		}
 		view.LoginError = result
 		renderStatus(w, "visit", view, status)
 		return
