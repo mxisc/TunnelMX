@@ -19,11 +19,12 @@ import (
 
 type deviceRow struct {
 	ID, Name, Review, Version, Platform, UpdateStatus string
-	Online                                            bool
+	Online, Paused                                    bool
 }
 
 type routeRow struct {
 	Hostname, Device, Target string
+	Paused                   bool
 }
 
 type page struct {
@@ -51,6 +52,7 @@ type page struct {
 	UpdateServerReady                                  bool
 	UpdateAvailable                                    bool
 	Online, Pending, Approved, Rejected                int
+	Paused, Connected                                  int
 	PendingGuests, EnabledMethods, OutdatedDevices     int
 	Hostname, CSRF, Domain, PreconnectOrigin           string
 	Devices                                            []deviceRow
@@ -108,13 +110,23 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			if online {
 				ver, plat, upStatus = tunnel.version, tunnel.platform, tunnel.lastUpdateNotice
 			}
-			view.Devices = append(view.Devices, deviceRow{key, value.Name, value.Review, ver, plat, upStatus, online})
+			view.Devices = append(view.Devices, deviceRow{
+				ID: key, Name: value.Name, Review: value.Review,
+				Version: ver, Platform: plat, UpdateStatus: upStatus,
+				Online: online, Paused: value.Paused,
+			})
 			if online {
-				view.Online++
+				view.Connected++
+				if !value.Paused {
+					view.Online++
+				}
 			}
 			switch value.Review {
 			case "":
 				view.Approved++
+				if value.Paused {
+					view.Paused++
+				}
 			case "pending":
 				view.Pending++
 			case "rejected":
@@ -122,7 +134,8 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for key, value := range a.data.Routes {
-			view.Routes = append(view.Routes, routeRow{key, a.data.Devices[value.Device].Name, value.Target})
+			dev := a.data.Devices[value.Device]
+			view.Routes = append(view.Routes, routeRow{Hostname: key, Device: dev.Name, Target: value.Target, Paused: dev.Paused})
 		}
 		view.GuestPassword = !a.data.DisableGuestPassword
 		if view.GuestPassword {
@@ -210,12 +223,14 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case d.Review == "pending":
 				return 0
-			case d.Review == "" && d.Online:
+			case d.Review == "" && d.Online && !d.Paused:
 				return 1
-			case d.Review == "":
+			case d.Review == "" && d.Paused:
 				return 2
-			default:
+			case d.Review == "":
 				return 3
+			default:
+				return 4
 			}
 		}
 		sort.Slice(view.Devices, func(i, j int) bool {
@@ -335,7 +350,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	data.Devices = maps.Clone(data.Devices)
 	data.Routes = maps.Clone(data.Routes)
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
-	var revoke string
+	var revoke, pauseDevice string
 	var notifyRoutes []string
 	var auditEvent, auditLevel, auditTarget, auditDetail string
 	auditCat := "device"
@@ -398,10 +413,36 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		}
 		data.Devices[deviceID] = entry
 		location = "/#devices"
+	case "device-pause":
+		entry, exists := data.Devices[deviceID]
+		if !exists || entry.Review != "" {
+			err = errors.New("仅可暂停已批准的设备")
+			break
+		}
+		if !entry.Paused {
+			entry.Paused = true
+			data.Devices[deviceID] = entry
+			pauseDevice = deviceID
+			auditEvent, auditLevel, auditTarget = "暂停设备穿透", "warn", entry.Name
+		}
+		location = "/#devices"
+	case "device-resume":
+		entry, exists := data.Devices[deviceID]
+		if !exists || entry.Review != "" {
+			err = errors.New("仅可恢复已批准的设备")
+			break
+		}
+		if entry.Paused {
+			entry.Paused = false
+			data.Devices[deviceID] = entry
+			auditEvent, auditLevel, auditTarget = "恢复设备穿透", "info", entry.Name
+		}
+		location = "/#devices"
 	case "device-delete":
 		if entry, exists := data.Devices[deviceID]; exists {
 			auditTarget = entry.Name
 			entry.Review = "rejected"
+			entry.Paused = false
 			data.Devices[deviceID] = entry
 		} else {
 			auditTarget = deviceID
@@ -483,6 +524,14 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		a.mu.Unlock()
 		if tunnel != nil {
 			go tunnel.close()
+		}
+	}
+	if pauseDevice != "" {
+		a.mu.RLock()
+		tunnel := a.tunnels[pauseDevice]
+		a.mu.RUnlock()
+		if tunnel != nil {
+			go tunnel.closeActiveStreams()
 		}
 	}
 	for _, targetDevice := range notifyRoutes {

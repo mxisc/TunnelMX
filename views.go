@@ -41,6 +41,8 @@ const viewsHTML = `
 {{define "i-search"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>{{end}}
 {{define "i-info"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>{{end}}
 {{define "i-log"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="M9 12h6M9 16h4"/></svg>{{end}}
+{{define "i-pause"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>{{end}}
+{{define "i-play"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5"/></svg>{{end}}
 
 {{define "brand"}}<span class="logo"><img src="{{iconURL}}" alt="" width="38" height="38"></span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
 
@@ -220,13 +222,13 @@ const viewsHTML = `
             <div class="card-title"><span class="tile">{{template "i-devices"}}</span><div class="card-title-text"><h2>内网设备</h2></div></div>
             <div class="head-tools">
               {{if eq .UpdateNotice "pushed"}}<span class="status online" role="status">已推送热更新</span>{{end}}
-              {{if and .UpdateEnabled (gt .Online 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="devices"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
+              {{if and .UpdateEnabled (gt .Connected 0)}}<form method="post" action="/"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="section" value="devices"><button class="btn primary sm" name="action" value="update-push-all">{{template "i-sparkles"}}全部热更新</button></form>{{end}}
               <button type="button" class="btn secondary sm" data-open-dialog="guide-dialog">{{template "i-info"}}接入指南</button>
               <a class="btn secondary sm" href="/#devices" data-pjax>{{template "i-refresh"}}刷新状态</a>
             </div>
           </div>
           <div class="metrics-bar">
-            <div class="metric-cell"><span class="metric-icon green">{{template "i-devices"}}</span><div class="metric-body"><span>在线设备</span><strong>{{.Online}}</strong><small>已批准 {{.Approved}} 台</small></div></div>
+            <div class="metric-cell"><span class="metric-icon green">{{template "i-devices"}}</span><div class="metric-body"><span>在线设备</span><strong>{{.Online}}</strong><small>已批准 {{.Approved}} 台{{if .Paused}} · 已暂停 {{.Paused}} 台{{end}}</small></div></div>
             <div class="metric-cell"><span class="metric-icon amber">{{template "i-clock"}}</span><div class="metric-body"><span>待审核</span><strong>{{.Pending}}</strong><small>待审访客 {{.PendingGuests}} 个</small></div></div>
             <div class="metric-cell"><span class="metric-icon">{{template "i-globe"}}</span><div class="metric-body"><span>域名映射</span><strong>{{len .Routes}}</strong><small>*.{{.Domain}}</small></div></div>
             <a class="metric-cell metric-link {{if .UpdateAvailable}}is-outdated{{end}}" href="#system">
@@ -240,26 +242,27 @@ const viewsHTML = `
             <div class="filter-pills" role="group" aria-label="按设备状态筛选">
               <button type="button" class="filter-pill is-active" data-device-filter="all">全部</button>
               <button type="button" class="filter-pill" data-device-filter="online">在线 ({{.Online}})</button>
+              {{if .Paused}}<button type="button" class="filter-pill" data-device-filter="paused">已暂停 ({{.Paused}})</button>{{end}}
               <button type="button" class="filter-pill" data-device-filter="offline">离线</button>
               {{if .Pending}}<button type="button" class="filter-pill" data-device-filter="pending">待审核 ({{.Pending}})</button>{{end}}
             </div>
           </div>
           <div class="dev-table">
             <div class="dev-head"><span>设备</span><span>版本</span><span>平台</span><span>状态</span><span>操作</span></div>
-            {{range .Devices}}{{if ne .Review "rejected"}}<div class="dev-row {{if eq .Review "pending"}}is-pending{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}}">
+            {{range .Devices}}{{if ne .Review "rejected"}}<div class="dev-row {{if eq .Review "pending"}}is-pending{{else if .Paused}}is-paused{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Paused}}paused{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}}">
               <div class="row-main">
-                <span class="avatar {{if .Online}}green{{else if eq .Review "pending"}}amber{{end}}">{{initial .Name}}</span>
+                <span class="avatar {{if eq .Review "pending"}}amber{{else if .Paused}}amber{{else if .Online}}green{{end}}">{{initial .Name}}</span>
                 <div class="row-text"><b>{{.Name}}</b><div class="row-meta"><code>{{.ID}}</code>{{if .UpdateStatus}}<span class="tag">{{.UpdateStatus}}</span>{{end}}</div></div>
               </div>
               <div class="dev-ver">{{if .Version}}<span class="tag">{{.Version}}</span>{{else}}<small class="mono">—</small>{{end}}</div>
               <div class="dev-ver">{{if .Platform}}<span class="tag">{{.Platform}}</span>{{else}}<small class="mono">—</small>{{end}}</div>
               <div>
-                {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
+                {{if eq .Review "pending"}}<span class="status pending">待审核</span>{{else if .Paused}}<span class="status pending" title="{{if .Online}}设备在线，穿透已暂停{{else}}设备离线，穿透已暂停{{end}}">已暂停</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
               </div>
               <div class="dev-actions">
                 <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="device" value="{{.ID}}">
                 {{if eq .Review "pending"}}<button class="btn primary sm" name="action" value="device-approve">{{template "i-check"}}批准</button><button class="btn danger sm" name="action" value="device-reject">{{template "i-x"}}拒绝</button>
-                {{else}}{{if .Online}}{{if $.UpdateEnabled}}<button class="btn {{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}primary{{else}}secondary{{end}} sm" name="action" value="update-push-device">{{template "i-sparkles"}}{{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}更新到 {{$.UpdateLatestVersion}}{{else}}更新{{end}}</button>{{else}}<a class="btn secondary sm" href="#system" title="请先在「系统与安全」启用热更新">{{template "i-sparkles"}}更新</a>{{end}}{{else}}<button type="button" class="btn secondary sm" disabled title="设备离线，上线后可推送更新">{{template "i-sparkles"}}更新</button>{{end}}<button class="btn danger sm" name="action" value="device-delete">{{template "i-trash"}}吊销</button>{{end}}</form>
+                {{else}}{{if .Paused}}<button class="btn primary sm" name="action" value="device-resume">{{template "i-play"}}恢复</button>{{else}}<button class="btn warn sm" name="action" value="device-pause">{{template "i-pause"}}暂停</button>{{end}}{{if .Online}}{{if $.UpdateEnabled}}<button class="btn {{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}primary{{else}}secondary{{end}} sm" name="action" value="update-push-device">{{template "i-sparkles"}}{{if and $.UpdateLatestVersion (ne $.UpdateLatestVersion .Version)}}更新到 {{$.UpdateLatestVersion}}{{else}}更新{{end}}</button>{{else}}<a class="btn secondary sm" href="#system" title="请先在「系统与安全」启用热更新">{{template "i-sparkles"}}更新</a>{{end}}{{else}}<button type="button" class="btn secondary sm" disabled title="设备离线，上线后可推送更新">{{template "i-sparkles"}}更新</button>{{end}}<button class="btn danger sm" name="action" value="device-delete">{{template "i-trash"}}吊销</button>{{end}}</form>
                 <button type="button" class="icon-btn" data-rename-id="{{.ID}}" data-rename-name="{{.Name}}" aria-label="重命名 {{.Name}}" title="重命名">{{template "i-pencil"}}</button>
               </div>
             </div>{{end}}{{end}}
@@ -303,7 +306,7 @@ const viewsHTML = `
             <form method="post" action="/" class="inline-form routes-form">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
-              <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
+              <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Paused}}（已暂停）{{else if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
               <label class="field"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
               <button class="btn primary" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
             </form>
@@ -316,7 +319,7 @@ const viewsHTML = `
             <div class="row-main">
               <span class="avatar accent">{{template "i-globe"}}</span>
               <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
-                <div class="row-meta"><span class="tag">{{.Device}}</span><span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
+                <div class="row-meta"><span class="tag">{{.Device}}</span>{{if .Paused}}<span class="status pending">已暂停</span>{{end}}<span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
               </div>
             </div>
             <div class="row-side"><div class="row-actions">

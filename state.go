@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -21,6 +22,7 @@ type device struct {
 	Name   string
 	Hash   string
 	Review string `json:",omitempty"`
+	Paused bool   `json:",omitempty"`
 }
 
 type route struct {
@@ -64,15 +66,65 @@ type deviceTunnel struct {
 	platform         string
 	localTLS         bool
 	lastUpdateNotice string
+	connMu           sync.Mutex
+	activeConns      map[net.Conn]struct{}
 }
 
-func (t *deviceTunnel) close() {
+type trackedConn struct {
+	net.Conn
+	onClose func()
+	once    sync.Once
+}
+
+func (c *trackedConn) Close() error {
+	c.once.Do(c.onClose)
+	return c.Conn.Close()
+}
+
+func (t *deviceTunnel) trackConn(conn net.Conn) net.Conn {
+	if t == nil || conn == nil {
+		return conn
+	}
+	t.connMu.Lock()
+	if t.activeConns == nil {
+		t.activeConns = make(map[net.Conn]struct{})
+	}
+	t.activeConns[conn] = struct{}{}
+	t.connMu.Unlock()
+	return &trackedConn{
+		Conn: conn,
+		onClose: func() {
+			t.connMu.Lock()
+			delete(t.activeConns, conn)
+			t.connMu.Unlock()
+		},
+	}
+}
+
+func (t *deviceTunnel) closeActiveStreams() {
 	if t == nil {
 		return
 	}
 	if t.transport != nil {
 		t.transport.CloseIdleConnections()
 	}
+	t.connMu.Lock()
+	conns := make([]net.Conn, 0, len(t.activeConns))
+	for c := range t.activeConns {
+		conns = append(conns, c)
+	}
+	t.activeConns = nil
+	t.connMu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+}
+
+func (t *deviceTunnel) close() {
+	if t == nil {
+		return
+	}
+	t.closeActiveStreams()
 	if t.session != nil {
 		_ = t.session.Close()
 	}

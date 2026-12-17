@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"mime"
@@ -89,6 +90,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
 			return
 		}
+		if a.data.Devices[mapping.Device].Paused {
+			a.mu.Unlock()
+			w.Header().Set("Cache-Control", "no-store")
+			writeBrowserError(w, r, "设备穿透已暂停", http.StatusServiceUnavailable)
+			return
+		}
 		grant, _ := a.lookupTicket(code)
 		valid := a.valid(code, "grant:"+mapping.Revision, true)
 		a.mu.Unlock()
@@ -120,10 +127,16 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := a.valid(readSession(r), mapping.Revision, false)
+	paused := a.data.Devices[mapping.Device].Paused
 	tunnel := a.tunnels[mapping.Device]
 	target := a.routeTargets[hostname]
 	a.mu.RUnlock()
 
+	if paused {
+		w.Header().Set("Cache-Control", "no-store")
+		writeBrowserError(w, r, "设备穿透已暂停", http.StatusServiceUnavailable)
+		return
+	}
 	if !allowed {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -216,16 +229,22 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	hostname, next := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("host"))), returnPath(r.URL.Query().Get("next"))
 	a.mu.Lock()
 	mapping, ok := a.data.Routes[hostname]
+	paused := ok && a.data.Devices[mapping.Device].Paused
 	viewerHash := a.data.ViewerHash
 	passwordEnabled := !a.data.DisableGuestPassword
 	methods := a.guestMethods(false)
 	var authNonce, authSalt string
-	if ok && passwordEnabled {
+	if ok && !paused && passwordEnabled {
 		authNonce, authSalt = a.issueChallengeLocked("login:viewer", viewerHash, loginChallengeLifetime)
 	}
 	a.mu.Unlock()
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if paused {
+		w.Header().Set("Cache-Control", "no-store")
+		writeBrowserError(w, r, "设备穿透已暂停", http.StatusServiceUnavailable)
 		return
 	}
 	redirectHost := hostWithPort(hostname, r.Host)
@@ -319,6 +338,13 @@ func hasCapability(header, capName string) bool {
 	return false
 }
 
+func (a *app) isDevicePaused(id string) bool {
+	a.mu.RLock()
+	paused := a.data.Devices[id].Paused
+	a.mu.RUnlock()
+	return paused
+}
+
 func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	id := r.Header.Get("X-Lanrelay-Device")
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -341,6 +367,23 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	localTLS := hasCapability(r.Header.Get("X-Lanrelay-Caps"), agentCapLocalTLS)
+	tunnel := &deviceTunnel{
+		session:     session,
+		version:     sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
+		platform:    sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
+		localTLS:    localTLS,
+		activeConns: make(map[net.Conn]struct{}),
+	}
+	dialTarget := func(ctx context.Context, targetAddr string) (net.Conn, error) {
+		if a.isDevicePaused(id) {
+			return nil, errors.New("device tunnel paused")
+		}
+		conn, err := openTarget(ctx, session, targetAddr)
+		if err != nil {
+			return nil, err
+		}
+		return tunnel.trackConn(conn), nil
+	}
 	transport := &http.Transport{
 		MaxIdleConns:          256,
 		MaxIdleConnsPerHost:   128,
@@ -354,21 +397,15 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 			ClientSessionCache: tls.NewLRUClientSessionCache(128),
 		},
 		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
-			return openTarget(ctx, session, address)
+			return dialTarget(ctx, address)
 		},
 	}
 	if localTLS {
 		transport.DialTLSContext = func(ctx context.Context, _, address string) (net.Conn, error) {
-			return openTarget(ctx, session, tlsTargetPrefix+address)
+			return dialTarget(ctx, tlsTargetPrefix+address)
 		}
 	}
-	tunnel := &deviceTunnel{
-		session:   session,
-		transport: transport,
-		version:   sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
-		platform:  sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
-		localTLS:  localTLS,
-	}
+	tunnel.transport = transport
 	tunnel.proxy = newTunnelProxy(tunnel, a.audit)
 	defer tunnel.close()
 

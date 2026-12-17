@@ -428,6 +428,8 @@ body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .btn.ghost:hover{background:var(--surface-2);color:var(--ink)}
 .btn.danger{border-color:var(--red-border);background:var(--surface);color:var(--red)}
 .btn.danger:hover{background:var(--red-bg)}
+.btn.warn{border-color:var(--amber-border);background:var(--surface);color:var(--amber)}
+.btn.warn:hover{background:var(--amber-bg)}
 .btn.sm{height:32px;padding:0 11px;font-size:12.5px;border-radius:8px;gap:6px}
 .btn.sm svg{width:14px;height:14px}
 .btn.block{width:100%;height:44px;font-size:13.5px}
@@ -488,13 +490,14 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .filter-pill:hover{background:var(--surface-hover);color:var(--ink)}
 .filter-pill.is-active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
 .dev-table{flex:1;display:flex;flex-direction:column}
-.dev-head,.dev-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(90px,.55fr) minmax(110px,.65fr) 96px 240px;
+.dev-head,.dev-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(84px,.48fr) minmax(106px,.58fr) 92px 296px;
   align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--border)}
 .dev-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
 .dev-head > :last-child{text-align:right}
 .dev-row{transition:background .14s ease}
 .dev-row:hover{background:var(--surface-hover)}
 .dev-row.is-pending{box-shadow:inset 3px 0 0 var(--amber-dot);background:rgba(245,158,11,.03)}
+.dev-row.is-paused{box-shadow:inset 3px 0 0 var(--amber-dot);background:rgba(245,158,11,.025)}
 .dev-row[hidden]{display:none}
 .dev-ver{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .dev-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
