@@ -77,6 +77,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case internal + "icon.png":
 		serveAppIcon(w, r)
 		return
+	case internal + "tcp":
+		a.serveTCPTunnel(w, r, hostname)
+		return
 	}
 
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
@@ -88,6 +91,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !exists {
 			a.mu.Unlock()
 			writeBrowserError(w, r, "404 page not found", http.StatusNotFound)
+			return
+		}
+		if strings.HasPrefix(mapping.Target, "tcp://") {
+			a.mu.Unlock()
+			w.Header().Set("Cache-Control", "no-store")
+			writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
 			return
 		}
 		if a.data.Devices[mapping.Device].Paused {
@@ -132,6 +141,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	target := a.routeTargets[hostname]
 	a.mu.RUnlock()
 
+	if target != nil && target.Scheme == "tcp" {
+		w.Header().Set("Cache-Control", "no-store")
+		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
+		return
+	}
 	if paused {
 		w.Header().Set("Cache-Control", "no-store")
 		writeBrowserError(w, r, "设备穿透已暂停", http.StatusServiceUnavailable)
@@ -259,6 +273,11 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	a.mu.Unlock()
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if strings.HasPrefix(mapping.Target, "tcp://") {
+		w.Header().Set("Cache-Control", "no-store")
+		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
 		return
 	}
 	if paused {
@@ -730,7 +749,7 @@ func (a *app) deviceRoutesEndpoint(w http.ResponseWriter, r *http.Request) {
 	if valid {
 		routes = make([]deviceRouteItem, 0)
 		for host, mapping := range a.data.Routes {
-			if mapping.Device == id {
+			if mapping.Device == id && !strings.HasPrefix(mapping.Target, "tcp://") {
 				routes = append(routes, deviceRouteItem{
 					Hostname: host,
 					URL:      "https://" + host,

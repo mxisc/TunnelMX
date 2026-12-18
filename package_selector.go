@@ -221,7 +221,33 @@ const packageSelectorScript = pjaxScript + `
       const renameDialog = document.getElementById("rename-dialog");
       const renameIdInput = document.getElementById("rename-device-id");
       const renameNameInput = document.getElementById("rename-device-name");
+      const tcpDialog = document.getElementById("tcp-connect-dialog");
+      const tcpHostEl = document.getElementById("tcp-dialog-host");
+      const tcpTargetEl = document.getElementById("tcp-dialog-target");
+      const tcpLocalEl = document.getElementById("tcp-dialog-local");
+      const tcpCmdEl = document.getElementById("tcp-dialog-cmd");
+      const tcpResetHost = document.getElementById("tcp-reset-host");
+      const tcpCopyBtn = document.getElementById("tcp-copy-btn");
       document.addEventListener("click", event => {
+        const tcpBtn = event.target.closest("[data-tcp-host]");
+        if (tcpBtn && tcpDialog) {
+          const host = tcpBtn.dataset.tcpHost || "";
+          const target = tcpBtn.dataset.tcpTarget || "";
+          const token = tcpBtn.dataset.tcpToken || "";
+          const portMatch = target.match(/:(\d+)$/);
+          const rawPort = portMatch ? parseInt(portMatch[1], 10) : 3389;
+          const localPort = rawPort === 3389 ? 13389 : (rawPort < 1024 ? 10000 + rawPort : rawPort);
+          const localAddr = "127.0.0.1:" + localPort;
+          const cmd = "tunnelmx tcp -url https://" + host + " -listen " + localAddr + " -token " + token;
+          if (tcpHostEl) tcpHostEl.textContent = host;
+          if (tcpTargetEl) tcpTargetEl.textContent = target;
+          if (tcpLocalEl) tcpLocalEl.textContent = localAddr;
+          if (tcpCmdEl) tcpCmdEl.textContent = cmd;
+          if (tcpResetHost) tcpResetHost.value = host;
+          if (tcpCopyBtn) tcpCopyBtn.dataset.copyText = cmd;
+          tcpDialog.showModal();
+          return;
+        }
         const renameBtn = event.target.closest("[data-rename-id]");
         if (renameBtn && renameDialog && renameIdInput && renameNameInput) {
           renameDialog.querySelector("[data-submit-error]")?.remove();

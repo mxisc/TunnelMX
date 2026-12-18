@@ -43,6 +43,8 @@ const viewsHTML = `
 {{define "i-log"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1.2"/><path d="M9 12h6M9 16h4"/></svg>{{end}}
 {{define "i-pause"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>{{end}}
 {{define "i-play"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6.5 4.5 19.5 12 6.5 19.5 6.5 4.5"/></svg>{{end}}
+{{define "i-terminal"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.4"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 14.5h4"/></svg>{{end}}
+{{define "i-copy"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></svg>{{end}}
 
 {{define "brand"}}<span class="logo"><img src="{{iconURL}}" alt="" width="38" height="38"></span><span class="brand-text"><strong>TunnelMX</strong><small>内网穿透网关</small></span>{{end}}
 
@@ -307,7 +309,7 @@ const viewsHTML = `
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
               <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Paused}}（已暂停）{{else if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
-              <label class="field"><span class="label">内网服务地址</span><input type="url" name="target" placeholder="http://192.168.1.10:5000" required></label>
+              <label class="field"><span class="label">内网服务地址</span><input type="text" name="target" placeholder="http:// 或 tcp://192.168.1.10:3389" required></label>
               <button class="btn primary" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
             </form>
           {{else}}
@@ -317,13 +319,20 @@ const viewsHTML = `
           <div class="list">
           {{range .Routes}}<div class="row">
             <div class="row-main">
+              {{if .IsTCP}}
+              <span class="avatar green">{{template "i-terminal"}}</span>
+              <div class="row-text"><b>{{.Hostname}}</b>
+                <div class="row-meta"><span class="tag">TCP</span><span class="tag">{{.Device}}</span>{{if .Paused}}<span class="status pending">已暂停</span>{{end}}<span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
+              </div>
+              {{else}}
               <span class="avatar accent">{{template "i-globe"}}</span>
               <div class="row-text"><b><a href="https://{{.Hostname}}" target="_blank" rel="noopener">{{.Hostname}}</a></b>
                 <div class="row-meta"><span class="tag">{{.Device}}</span>{{if .Paused}}<span class="status pending">已暂停</span>{{end}}<span class="arrow-sep">→</span><code class="mono">{{.Target}}</code></div>
               </div>
+              {{end}}
             </div>
             <div class="row-side"><div class="row-actions">
-              <a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>
+              {{if .IsTCP}}<button type="button" class="btn secondary sm" data-tcp-host="{{.Hostname}}" data-tcp-target="{{.Target}}" data-tcp-token="{{.Token}}">{{template "i-terminal"}}连接</button>{{else}}<a class="icon-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener" aria-label="打开 {{.Hostname}}" title="在新标签页打开">{{template "i-external"}}</a>{{end}}
               <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
             </div></div>
           </div>{{else}}<div class="empty"><span class="empty-icon">{{template "i-globe"}}</span><b>暂无映射</b></div>{{end}}
@@ -587,6 +596,25 @@ const viewsHTML = `
     </main>
   </div>
 </div>
+<dialog id="tcp-connect-dialog" class="modal wide" aria-labelledby="tcp-dialog-title">
+  <div class="modal-head">
+    <h3 id="tcp-dialog-title">TCP 隧道连接</h3>
+    <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">{{template "i-x"}}</button>
+  </div>
+  <div class="modal-body">
+    <div class="kv-list">
+      <div class="kv-item"><span>映射域名</span><code id="tcp-dialog-host"></code></div>
+      <div class="kv-item"><span>内网目标</span><code id="tcp-dialog-target"></code></div>
+      <div class="kv-item"><span>本机连接地址</span><code id="tcp-dialog-local"></code></div>
+    </div>
+    <pre class="cmd-box"><code id="tcp-dialog-cmd"></code></pre>
+  </div>
+  <div class="modal-foot">
+    <form method="post" action="/" style="margin-right:auto"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="host" id="tcp-reset-host"><button class="btn danger sm" name="action" value="route-reset-token">重置令牌</button></form>
+    <button type="button" class="btn secondary sm" data-close-dialog>关闭</button>
+    <button type="button" class="btn primary sm" id="tcp-copy-btn" data-copy-text="">{{template "i-copy"}}复制命令</button>
+  </div>
+</dialog>
 <dialog id="rename-dialog" class="modal" aria-labelledby="rename-dialog-title">
   <form method="post" action="/">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

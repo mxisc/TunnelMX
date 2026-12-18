@@ -29,6 +29,7 @@ type route struct {
 	Device   string
 	Target   string
 	Revision string
+	Token    string `json:",omitempty"`
 }
 
 type state struct {

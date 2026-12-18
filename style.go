@@ -532,6 +532,8 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 .modal-body{padding:20px;display:grid;gap:14px}
 .modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:14px 20px;
   border-top:1px solid var(--border);background:var(--surface-2)}
+.cmd-box{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border);
+  font-family:var(--mono);font-size:12px;line-height:1.6;color:var(--ink);white-space:pre-wrap;word-break:break-all;user-select:all}
 
 /* ---------- empty states ---------- */
 .empty{display:grid;justify-items:center;gap:6px;padding:38px 20px;text-align:center;color:var(--muted)}

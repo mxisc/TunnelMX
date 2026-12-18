@@ -23,8 +23,8 @@ type deviceRow struct {
 }
 
 type routeRow struct {
-	Hostname, Device, Target string
-	Paused                   bool
+	Hostname, Device, Target, Token string
+	Paused, IsTCP                   bool
 }
 
 type page struct {
@@ -139,7 +139,14 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		}
 		for key, value := range a.data.Routes {
 			dev := a.data.Devices[value.Device]
-			view.Routes = append(view.Routes, routeRow{Hostname: key, Device: dev.Name, Target: value.Target, Paused: dev.Paused})
+			view.Routes = append(view.Routes, routeRow{
+				Hostname: key,
+				Device:   dev.Name,
+				Target:   value.Target,
+				Token:    value.Token,
+				Paused:   dev.Paused,
+				IsTCP:    strings.HasPrefix(value.Target, "tcp://"),
+			})
 		}
 		view.GuestPassword = !a.data.DisableGuestPassword
 		if view.GuestPassword {
@@ -503,7 +510,9 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		target := strings.TrimSpace(r.PostForm.Get("target"))
-		if _, err = targetURL(target); err != nil {
+		parsedTarget, parseErr := targetURL(target)
+		if parseErr != nil {
+			err = parseErr
 			break
 		}
 		fullHost := hostname + "." + a.domain
@@ -511,12 +520,31 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("域名过长")
 			break
 		}
-		if prev, existed := data.Routes[fullHost]; existed && prev.Device != "" && prev.Device != deviceID {
-			notifyRoutes = append(notifyRoutes, prev.Device)
+		var routeToken string
+		if prev, existed := data.Routes[fullHost]; existed {
+			if prev.Device != "" && prev.Device != deviceID {
+				notifyRoutes = append(notifyRoutes, prev.Device)
+			}
+			if parsedTarget.Scheme == "tcp" {
+				routeToken = prev.Token
+			}
 		}
-		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret()}
+		if parsedTarget.Scheme == "tcp" && routeToken == "" {
+			routeToken = secret()
+		}
+		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret(), Token: routeToken}
 		notifyRoutes = append(notifyRoutes, deviceID)
 		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "保存域名映射", "info", fullHost, entry.Name+" → "+target
+		location = "/#routes"
+	case "route-reset-token":
+		prev, existed := data.Routes[hostname]
+		if !existed || !strings.HasPrefix(prev.Target, "tcp://") {
+			err = errors.New("仅 TCP 映射支持重置令牌")
+			break
+		}
+		prev.Token = secret()
+		data.Routes[hostname] = prev
+		auditCat, auditEvent, auditLevel, auditTarget = "route", "重置 TCP 令牌", "warn", hostname
 		location = "/#routes"
 	case "route-delete":
 		if prev, existed := data.Routes[hostname]; existed && prev.Device != "" {

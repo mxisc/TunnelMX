@@ -34,7 +34,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(os.Args) < 2 {
-		log.Fatal("usage: lanrelay init|serve|agent|version|keygen|sign-manifest [options]")
+		log.Fatal("usage: lanrelay init|serve|agent|tcp|version|keygen|sign-manifest [options]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -44,6 +44,8 @@ func main() {
 		err = serve(ctx, os.Args[2:])
 	case "agent":
 		err = runAgent(ctx, os.Args[2:])
+	case "tcp":
+		err = runTCPProxy(ctx, os.Args[2:])
 	case "version":
 		fmt.Println(versionString())
 		return
@@ -169,16 +171,20 @@ func validDomain(host string) bool {
 
 func targetURL(raw string) (*url.URL, error) {
 	target, err := url.Parse(raw)
-	if err != nil || (target.Scheme != "http" && target.Scheme != "https") ||
+	if err != nil || (target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "tcp") ||
 		target.User != nil || (target.Path != "" && target.Path != "/") ||
 		target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
-		return nil, errors.New("target must be an HTTP(S) origin, for example http://192.168.1.10:5000")
+		return nil, errors.New("target must be http://, https://, or tcp:// with a private IP, e.g. http://192.168.1.10:5000 or tcp://192.168.1.10:3389")
 	}
 	ip, err := netip.ParseAddr(target.Hostname())
 	if err != nil || ip.Zone() != "" || (!ip.Unmap().IsPrivate() && !ip.Unmap().IsLoopback()) {
 		return nil, errors.New("target must use a private or loopback IP address")
 	}
-	if port := target.Port(); port != "" {
+	port := target.Port()
+	if target.Scheme == "tcp" && port == "" {
+		return nil, errors.New("tcp target requires an explicit port, e.g. tcp://192.168.1.10:3389")
+	}
+	if port != "" {
 		if _, err := netip.ParseAddrPort(net.JoinHostPort(ip.String(), port)); err != nil || port == "0" {
 			return nil, errors.New("invalid target port")
 		}
