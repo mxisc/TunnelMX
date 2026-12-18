@@ -309,7 +309,7 @@ const viewsHTML = `
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <label class="field"><span class="label">子域名</span><span class="compound"><input name="host" placeholder="nas" maxlength="63" required><span class="suffix">.{{.Domain}}</span></span></label>
               <label class="field"><span class="label">目标设备</span><span class="select"><select name="device" required>{{range .Devices}}{{if eq .Review ""}}<option value="{{.ID}}">{{.Name}}{{if .Paused}}（已暂停）{{else if .Online}}（在线）{{else}}（离线）{{end}}</option>{{end}}{{end}}</select>{{template "i-chevron"}}</span></label>
-              <label class="field"><span class="label">内网服务地址</span><span class="compound target-compound"><span class="select scheme-select"><select name="scheme" id="route-scheme" aria-label="协议"><option value="http">http://</option><option value="https">https://</option><option value="tcp">tcp://</option></select>{{template "i-chevron"}}</span><input type="text" name="target" id="route-target" placeholder="192.168.1.10:5000" required></span></label>
+              <label class="field"><span class="label">内网服务地址</span><span class="compound target-compound"><span class="select scheme-select"><select name="scheme" id="route-scheme" aria-label="协议"><option value="http">http</option><option value="https">https</option><option value="tcp">tcp</option></select>{{template "i-chevron"}}</span><input type="text" name="target" id="route-target" placeholder="192.168.1.10:5000" required></span></label>
               <button class="btn primary" name="action" value="route-save">{{template "i-plus"}}保存映射</button>
             </form>
           {{else}}

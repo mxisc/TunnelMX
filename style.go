@@ -472,11 +472,13 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .compound:focus-within{border-color:var(--accent);box-shadow:var(--ring)}
 .compound input{width:130px;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent}
 .compound input:focus{box-shadow:none}
-.target-compound .scheme-select{flex:0 0 98px;border-right:1px solid var(--border)}
-.target-compound .scheme-select select{height:38px;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent;padding:0 26px 0 11px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.target-compound{overflow:hidden}
+.target-compound .scheme-select{flex:0 0 82px;background:var(--surface-2);border-right:1px solid var(--border);transition:background .14s ease}
+.target-compound .scheme-select:hover{background:var(--surface-hover)}
+.target-compound .scheme-select select{height:38px;border:0;border-radius:0;box-shadow:none;background:transparent;padding:0 24px 0 12px;font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--ink)}
 .target-compound .scheme-select select:focus{box-shadow:none}
-.target-compound .scheme-select > svg{right:8px;width:13px;height:13px}
-.target-compound input{height:38px;border-radius:0 var(--radius-sm) var(--radius-sm) 0}
+.target-compound .scheme-select > svg{right:8px;width:13px;height:13px;color:var(--muted)}
+.target-compound input{height:38px;border-radius:0;padding:0 12px}
 .suffix{display:block;padding:0 11px;line-height:38px;border-left:1px solid var(--border);color:var(--muted);
   font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
 .note{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.6}
