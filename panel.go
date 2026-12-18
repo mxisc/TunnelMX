@@ -510,19 +510,16 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		scheme := strings.ToLower(strings.TrimSpace(r.PostForm.Get("scheme")))
-		target := strings.TrimSpace(r.PostForm.Get("target"))
-		if !strings.Contains(target, "://") {
-			switch scheme {
-			case "http", "https", "tcp":
-				target = scheme + "://" + target
-			case "":
-			default:
-				err = errors.New("不支持的协议类型")
-			}
-		}
-		if err != nil {
+		rawTarget := strings.TrimSpace(r.PostForm.Get("target"))
+		if scheme != "http" && scheme != "https" && scheme != "tcp" {
+			err = errors.New("不支持的协议类型")
 			break
 		}
+		if strings.Contains(rawTarget, "://") {
+			err = errors.New("地址无需包含协议前缀，请通过左侧下拉框选择协议")
+			break
+		}
+		target := scheme + "://" + rawTarget
 		parsedTarget, parseErr := targetURL(target)
 		if parseErr != nil {
 			err = parseErr
