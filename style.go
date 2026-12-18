@@ -299,7 +299,7 @@ body:not([data-pane]) .pane:target{display:flex;animation:pane-in .16s ease}
 .card-bar{padding:16px 20px;border-bottom:1px solid var(--border);background:var(--surface-2)}
 .card-section{padding:18px 20px}
 .inline-form{display:grid;gap:12px;align-items:end}
-.inline-form.routes-form{grid-template-columns:minmax(190px,1.05fr) minmax(170px,.9fr) minmax(220px,1.25fr) auto}
+.inline-form.routes-form{grid-template-columns:minmax(190px,1.05fr) minmax(170px,.9fr) minmax(250px,1.35fr) auto}
 .inline-form.packages-form{grid-template-columns:minmax(200px,1fr) minmax(240px,1.35fr) auto}
 .inline-form .btn{height:40px}
 .inline-form .compound input{flex:1 1 80px;width:auto;min-width:72px}
@@ -472,6 +472,11 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .compound:focus-within{border-color:var(--accent);box-shadow:var(--ring)}
 .compound input{width:130px;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent}
 .compound input:focus{box-shadow:none}
+.target-compound .scheme-select{flex:0 0 98px;border-right:1px solid var(--border)}
+.target-compound .scheme-select select{height:38px;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent;padding:0 26px 0 11px;font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.target-compound .scheme-select select:focus{box-shadow:none}
+.target-compound .scheme-select > svg{right:8px;width:13px;height:13px}
+.target-compound input{height:38px;border-radius:0 var(--radius-sm) var(--radius-sm) 0}
 .suffix{display:block;padding:0 11px;line-height:38px;border-left:1px solid var(--border);color:var(--muted);
   font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
 .note{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.6}

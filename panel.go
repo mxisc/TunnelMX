@@ -509,7 +509,20 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("设备不存在或未获批准")
 			break
 		}
+		scheme := strings.ToLower(strings.TrimSpace(r.PostForm.Get("scheme")))
 		target := strings.TrimSpace(r.PostForm.Get("target"))
+		if !strings.Contains(target, "://") {
+			switch scheme {
+			case "http", "https", "tcp":
+				target = scheme + "://" + target
+			case "":
+			default:
+				err = errors.New("不支持的协议类型")
+			}
+		}
+		if err != nil {
+			break
+		}
 		parsedTarget, parseErr := targetURL(target)
 		if parseErr != nil {
 			err = parseErr

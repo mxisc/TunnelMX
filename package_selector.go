@@ -361,6 +361,22 @@ const packageSelectorScript = pjaxScript + `
       filterSelect?.addEventListener("change", applyAuditFilter, { signal });
       applyAuditFilter();
     })();
+
+    (() => {
+      const schemeSelect = document.getElementById("route-scheme");
+      const targetInput = document.getElementById("route-target");
+      if (!schemeSelect || !targetInput) return;
+      const placeholders = {
+        http: "192.168.1.10:5000",
+        https: "192.168.1.10:443",
+        tcp: "192.168.1.10:3389",
+      };
+      const syncPlaceholder = () => {
+        targetInput.placeholder = placeholders[schemeSelect.value] || placeholders.http;
+      };
+      schemeSelect.addEventListener("change", syncPlaceholder, { signal });
+      syncPlaceholder();
+    })();
   }
   document.addEventListener("tunnelmx:page", mount);
   mount();
