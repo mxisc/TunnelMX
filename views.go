@@ -223,7 +223,7 @@ const viewsHTML = `
       <div class="nav-group">
         <span class="nav-label">系统</span>
         <a href="#access">{{template "i-users"}}<span>访客与权限</span>{{if .PendingGuests}}<span class="nav-pill amber">{{.PendingGuests}}</span>{{end}}</a>
-        <a href="#system">{{template "i-sparkles"}}<span>系统与安全</span>{{if .UpdateAvailable}}<span class="nav-dot amber" title="发现线上新版本 {{.UpdateLatestVersion}}"></span>{{else if .UpdateEnabled}}<span class="nav-dot" title="已启用"></span>{{end}}</a>
+        <a href="#system">{{template "i-sparkles"}}<span>系统与安全</span>{{if .UpdateAvailable}}<span class="nav-dot amber" title="发现线上新版本 {{.UpdateLatestVersion}}"></span>{{end}}</a>
         <a href="#audit">{{template "i-log"}}<span>日志审计</span></a>
       </div>
     </nav>
