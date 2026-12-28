@@ -54,16 +54,10 @@ const viewsHTML = `
     <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">把家里的服务，<br>安全地带到任何地方。</h2>
-      <div class="art-badges">
-        <span class="art-badge">WSS 多路复用</span>
-        <span class="art-badge">零公网端口暴露</span>
-        <span class="art-badge">独立访客会话</span>
-      </div>
     </div>
   </aside>
   <div class="auth-form">
     <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
-    <span class="eyebrow">控制台入口</span>
     <h1>登录管理后台</h1>
     <form method="post" action="/" class="form-list">
       <label class="field"><span class="label">管理员密码</span>
@@ -84,15 +78,10 @@ const viewsHTML = `
     <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
     <div class="auth-art-body">
       <h2 class="art-title">仅需一次认证，<br>即可访问内网服务。</h2>
-      <div class="art-badges">
-        <span class="art-badge">HTTPS 加密传输</span>
-        <span class="art-badge">按域名隔离会话</span>
-      </div>
     </div>
   </aside>
   <div class="auth-form">
     <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
-    <span class="eyebrow">访客入口</span>
     <h1 class="guest-host">{{.Hostname}}</h1>
     {{if .GuestPassword}}
     <form method="post" class="form-list">
@@ -107,6 +96,51 @@ const viewsHTML = `
     <div class="social-grid">{{range .GuestMethods}}<a class="social-btn" href="/.lanrelay/oauth/{{.ID}}/start?host={{$.Hostname}}&amp;next={{$.GuestNext}}">
       <span class="avatar p-{{.ID}}">{{initial .Name}}</span><span>{{.Name}}登录</span>
       <span class="go">{{template "i-arrow-right"}}</span></a>{{end}}</div>{{end}}
+  </div>
+</div>
+<script src="{{packageSelectorURL}}" defer></script>
+<script src="{{passwordScriptURL}}" defer></script>
+</body></html>{{end}}
+
+{{define "client-auth"}}{{template "head" .}}<body class="auth-body">
+<div class="auth-card">
+  <aside class="auth-art">
+    <a class="brand" href="/" data-pjax>{{template "brand"}}</a>
+    <div class="auth-art-body">
+      <h2 class="art-title">一次访客认证，<br>即可连接内网服务。</h2>
+    </div>
+  </aside>
+  <div class="auth-form">
+    <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
+    <h1 class="guest-host">{{if .Hostname}}{{.Hostname}}{{else}}TunnelMX 客户端{{end}}</h1>
+    {{if .GuestPassword}}
+    <form method="post" class="form-list" data-password-form="viewer">
+      <input type="hidden" name="mode" value="viewer">
+      <label class="field"><span class="label">访客密码</span>
+        <input id="client-viewer-password" type="password" data-password-name="password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.AuthNonce}}"{{end}} autocomplete="current-password" {{if .LoginError}}aria-describedby="login-error" autofocus{{end}} required>
+      </label>
+      {{if .LoginError}}<div class="alert" id="login-error" role="alert">{{template "i-alert"}}<span>{{.LoginError}}</span></div>{{end}}
+      <button class="btn primary block">验证并授权客户端</button>
+    </form>{{end}}
+    {{if and .GuestPassword .GuestMethods}}<div class="divider">或使用第三方账号</div>{{end}}
+    {{if .GuestMethods}}
+    <div class="social-grid">{{range .GuestMethods}}<a class="social-btn" href="/.lanrelay/oauth/{{.ID}}/start?host={{$.Hostname}}&amp;client_callback={{$.ClientCallback}}&amp;client_state={{$.ClientState}}">
+      <span class="avatar p-{{.ID}}">{{initial .Name}}</span><span>{{.Name}}登录</span>
+      <span class="go">{{template "i-arrow-right"}}</span></a>{{end}}</div>{{end}}
+    <details class="archive-drawer client-admin-drawer" style="margin-top:16px;border:1px solid var(--border);border-radius:12px" {{if or .AdminLoginOpen (and (not .GuestPassword) (not .GuestMethods))}}open{{end}}>
+      <summary><span>使用管理员密码登录</span><span style="display:inline-flex;transform:rotate(-90deg);transition:transform .18s ease" class="client-drawer-arrow">{{template "i-chevron"}}</span></summary>
+      <style>.client-admin-drawer > summary svg{transform:none!important}.client-admin-drawer[open] > summary .client-drawer-arrow{transform:rotate(0deg)!important}</style>
+      <div style="padding:14px 16px;border-top:1px solid var(--border)">
+        <form method="post" class="form-list" data-password-form="admin">
+          <input type="hidden" name="mode" value="admin">
+          <label class="field"><span class="label">管理员密码</span>
+            <input id="client-admin-password" type="password" data-password-name="password" {{if .AdminLegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AdminAuthSalt}}" data-auth-nonce="{{.AdminAuthNonce}}"{{end}} autocomplete="current-password" required>
+          </label>
+          {{if .AdminLoginError}}<div class="alert" role="alert">{{template "i-alert"}}<span>{{.AdminLoginError}}</span></div>{{end}}
+          <button class="btn secondary block">以管理员身份授权</button>
+        </form>
+      </div>
+    </details>
   </div>
 </div>
 <script src="{{packageSelectorURL}}" defer></script>
@@ -142,7 +176,6 @@ const viewsHTML = `
   </aside>
   <div class="auth-form">
     <a class="brand mobile-brand" href="/" data-pjax>{{template "brand"}}</a>
-    <span class="eyebrow">首次部署</span>
     <h1>初始化 Server</h1>
     {{if .SetupError}}<div class="alert top" role="alert">{{template "i-alert"}}<span>{{.SetupError}}</span></div>{{end}}
     <form method="post" action="/" autocomplete="off" class="form-list">

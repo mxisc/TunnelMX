@@ -234,6 +234,7 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	clear(a.tickets)
 	clear(a.authChallenges)
 	a.mu.Unlock()
+	go a.closeAllClientSessionStreams()
 	id := a.issueSession("admin", loginLifetime, "")
 	setSession(w, id)
 	eventName := "修改管理员密码"

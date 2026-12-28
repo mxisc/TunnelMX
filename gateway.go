@@ -62,6 +62,14 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.connect(w, r)
 		case internal + "visit":
 			serveBrowserPage(w, r, a.visit, nil)
+		case internal + "client-auth":
+			serveBrowserPage(w, r, a.clientAuth, nil)
+		case internal + "client-exchange":
+			a.clientAuthExchange(w, r)
+		case internal + "client-logout":
+			a.clientAuthLogout(w, r)
+		case internal + "tcp-probe":
+			a.serveTCPProbe(w, r, hostname)
 		case "/":
 			serveBrowserPage(w, r, a.panel, a.panel)
 		default:
@@ -80,6 +88,9 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case internal + "tcp":
 		a.serveTCPTunnel(w, r, hostname)
 		return
+	case internal + "tcp-probe":
+		a.serveTCPProbe(w, r, hostname)
+		return
 	}
 
 	if r.URL.Path == internal+"grant" && r.Method == http.MethodGet {
@@ -96,7 +107,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(mapping.Target, "tcp://") {
 			a.mu.Unlock()
 			w.Header().Set("Cache-Control", "no-store")
-			writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
+			writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 TunnelMX 客户端连接", http.StatusBadRequest)
 			return
 		}
 		if a.data.Devices[mapping.Device].Paused {
@@ -143,7 +154,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if target != nil && target.Scheme == "tcp" {
 		w.Header().Set("Cache-Control", "no-store")
-		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
+		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 TunnelMX 客户端连接", http.StatusBadRequest)
 		return
 	}
 	if paused {
@@ -277,7 +288,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(mapping.Target, "tcp://") {
 		w.Header().Set("Cache-Control", "no-store")
-		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 tunnelmx tcp 客户端连接", http.StatusBadRequest)
+		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 TunnelMX 客户端连接", http.StatusBadRequest)
 		return
 	}
 	if paused {
@@ -412,7 +423,8 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		version:     sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
 		platform:    sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
 		localTLS:    localTLS,
-		activeConns: make(map[net.Conn]struct{}),
+		connectedAt: time.Now(),
+		activeConns: make(map[net.Conn]activeStreamMeta),
 	}
 	dialTarget := func(ctx context.Context, targetAddr string) (net.Conn, error) {
 		if a.isDevicePaused(id) {

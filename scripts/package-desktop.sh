@@ -18,11 +18,13 @@ case "$target" in
   windows-*)
     binary=TunnelMX.exe
     printf '%s\r\n' '@echo off' 'cd /d "%~dp0"' 'TunnelMX.exe agent -config agent.json -bootstrap bootstrap.json' >"$staging/start.cmd"
+    printf '%s\r\n' '@echo off' 'cd /d "%~dp0"' 'TunnelMX.exe client' >"$staging/client.cmd"
     ;;
   *)
     binary=TunnelMX
     printf '%s\n' '#!/bin/sh' 'cd "$(dirname "$0")" || exit 1' 'exec ./TunnelMX agent -config agent.json -bootstrap bootstrap.json' >"$staging/start.sh"
-    chmod 755 "$staging/start.sh"
+    printf '%s\n' '#!/bin/sh' 'cd "$(dirname "$0")" || exit 1' 'exec ./TunnelMX client' >"$staging/client.sh"
+    chmod 755 "$staging/start.sh" "$staging/client.sh"
     ;;
 esac
 cp "$1" "$staging/$binary"

@@ -29,9 +29,12 @@ type routeRow struct {
 
 type page struct {
 	PanelError, ErrorSection                           string
-	LegacyPassword                                     bool
+	LegacyPassword, AdminLegacyPassword                bool
 	AuthSalt, AuthNonce, ViewerAuthNonce               string
-	LoginError                                         string
+	AdminAuthSalt, AdminAuthNonce                      string
+	LoginError, AdminLoginError                        string
+	AdminLoginOpen                                     bool
+	ClientCallback, ClientState                        string
 	GuestPassword                                      bool
 	GuestMethods                                       []socialOption
 	Guests                                             []guestRow
@@ -371,6 +374,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 	data.Routes = maps.Clone(data.Routes)
 	deviceID, hostname := r.PostForm.Get("device"), strings.ToLower(strings.TrimSpace(r.PostForm.Get("host")))
 	var revoke, pauseDevice string
+	var closeRouteHost, closeRouteDevice string
 	var notifyRoutes []string
 	var auditEvent, auditLevel, auditTarget, auditDetail string
 	auditCat := "device"
@@ -535,6 +539,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			if prev.Device != "" && prev.Device != deviceID {
 				notifyRoutes = append(notifyRoutes, prev.Device)
 			}
+			if prev.Device != deviceID || prev.Target != target {
+				closeRouteHost = fullHost
+				closeRouteDevice = prev.Device
+			}
 			if parsedTarget.Scheme == "tcp" {
 				routeToken = prev.Token
 			}
@@ -554,11 +562,15 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		}
 		prev.Token = secret()
 		data.Routes[hostname] = prev
+		closeRouteHost = hostname
+		closeRouteDevice = prev.Device
 		auditCat, auditEvent, auditLevel, auditTarget = "route", "重置 TCP 令牌", "warn", hostname
 		location = "/#routes"
 	case "route-delete":
 		if prev, existed := data.Routes[hostname]; existed && prev.Device != "" {
 			notifyRoutes = append(notifyRoutes, prev.Device)
+			closeRouteHost = hostname
+			closeRouteDevice = prev.Device
 		}
 		delete(data.Routes, hostname)
 		auditCat, auditEvent, auditLevel, auditTarget = "route", "删除域名映射", "warn", hostname
@@ -592,6 +604,14 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		a.mu.RUnlock()
 		if tunnel != nil {
 			go tunnel.closeActiveStreams()
+		}
+	}
+	if closeRouteHost != "" && closeRouteDevice != "" {
+		a.mu.RLock()
+		tunnel := a.tunnels[closeRouteDevice]
+		a.mu.RUnlock()
+		if tunnel != nil {
+			go tunnel.closeRouteStreams(closeRouteHost)
 		}
 	}
 	for _, targetDevice := range notifyRoutes {

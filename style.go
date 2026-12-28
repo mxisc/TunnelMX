@@ -591,10 +591,6 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 .auth-art{display:flex;flex-direction:column;justify-content:center;gap:28px;color:#fff}
 .auth-art-body{display:grid;gap:18px}
 .art-title{font-size:clamp(30px,3.6vw,44px);line-height:1.18;font-weight:700;letter-spacing:-.035em}
-.art-badges{display:flex;flex-wrap:wrap;gap:8px}
-.art-badge{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:999px;
-  background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);font-size:12px;line-height:1;color:#cbd5e1;
-  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .auth-form{display:flex;flex-direction:column;justify-content:center;padding:clamp(28px,3.6vw,42px);min-width:0;
   background:rgba(255,255,255,.95);border:1px solid rgba(255,255,255,.55);border-radius:24px;
   box-shadow:0 28px 64px -20px rgba(2,6,23,.55),0 2px 10px rgba(2,6,23,.2);
@@ -604,7 +600,6 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
     box-shadow:0 28px 64px -18px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.06)}
 }
 .auth-form h1{font-size:clamp(22px,2.4vw,26px);letter-spacing:-.03em;overflow-wrap:anywhere}
-.eyebrow{display:inline-block;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--accent);text-transform:uppercase}
 .mobile-brand{display:none;margin-bottom:24px}
 .auth-form form{margin-top:22px}
 .form-list{display:grid;gap:14px}

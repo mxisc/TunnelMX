@@ -28,6 +28,7 @@ type guestAccount struct {
 
 type socialFlow struct {
 	Provider, BrowserHash, Host, Next, Revision, Verifier string
+	ClientCallback, ClientState                           string
 	Config                                                socialConfig
 	Expires                                               time.Time
 }
@@ -96,8 +97,17 @@ func (a *app) oauthStart(w http.ResponseWriter, r *http.Request, provider social
 		http.Error(w, "登录请求过多，请稍后重试", http.StatusTooManyRequests)
 		return
 	}
-	host := r.URL.Query().Get("host")
+	host := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("host")))
 	next := returnPath(r.URL.Query().Get("next"))
+	clientCallback := strings.TrimSpace(r.URL.Query().Get("client_callback"))
+	clientState := strings.TrimSpace(r.URL.Query().Get("client_state"))
+	isClientAuth := clientCallback != ""
+	if isClientAuth {
+		if _, ok := validClientCallback(clientCallback); !ok || !validHex(clientState, 64) {
+			http.Error(w, "客户端回调参数无效", http.StatusBadRequest)
+			return
+		}
+	}
 	browser := secret()
 	if cookie, err := r.Cookie(socialCookie); err == nil && validHex(cookie.Value, 64) {
 		browser = cookie.Value
@@ -105,7 +115,7 @@ func (a *app) oauthStart(w http.ResponseWriter, r *http.Request, provider social
 	a.mu.Lock()
 	mapping, exists := a.data.Routes[host]
 	config := a.data.Social[provider.ID]
-	if !exists || !config.Enabled {
+	if !config.Enabled || (!isClientAuth && !exists) {
 		a.mu.Unlock()
 		http.NotFound(w, r)
 		return
@@ -134,8 +144,13 @@ func (a *app) oauthStart(w http.ResponseWriter, r *http.Request, provider social
 	if provider.PKCE {
 		verifier = secret()
 	}
+	revision := mapping.Revision
+	if isClientAuth {
+		revision = ""
+	}
 	a.socialFlows[id] = socialFlow{
-		Provider: provider.ID, BrowserHash: digest(browser), Host: host, Next: next, Revision: mapping.Revision,
+		Provider: provider.ID, BrowserHash: digest(browser), Host: host, Next: next, Revision: revision,
+		ClientCallback: clientCallback, ClientState: clientState,
 		Verifier: verifier, Config: config, Expires: now.Add(socialLifetime),
 	}
 	a.mu.Unlock()
@@ -200,8 +215,19 @@ func (a *app) oauthCallback(w http.ResponseWriter, r *http.Request, provider soc
 
 func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlow, identity oauthIdentity) {
 	key := digest(flow.Provider + "\x00" + flow.Config.ClientID + "\x00" + identity.Subject)
+	isClientAuth := flow.ClientCallback != ""
+	retryURL := internal + "visit?" + (url.Values{"host": {flow.Host}, "next": {flow.Next}}).Encode()
+	if isClientAuth {
+		retryURL = internal + "client-auth?" + (url.Values{
+			"host": {flow.Host}, "callback": {flow.ClientCallback}, "state": {flow.ClientState},
+		}).Encode()
+	}
+	displayHost := flow.Host
+	if displayHost == "" && isClientAuth {
+		displayHost = "客户端认证"
+	}
 	a.mu.Lock()
-	if a.data.Social[flow.Provider] != flow.Config || a.data.Routes[flow.Host].Revision != flow.Revision {
+	if a.data.Social[flow.Provider] != flow.Config || (!isClientAuth && a.data.Routes[flow.Host].Revision != flow.Revision) {
 		a.mu.Unlock()
 		http.Error(w, "访问设置已变更，请重新登录", http.StatusForbidden)
 		return
@@ -213,10 +239,16 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			message := "账号等待管理员审批"
 			if account.Status == "denied" {
 				message = "账号未获访问授权"
-				a.recordAudit("auth", "warn", "访客访问被拒", account.Name, flow.Host, clientIP(r), account.Provider)
+				a.recordAudit("auth", "warn", "访客访问被拒", account.Name, displayHost, clientIP(r), account.Provider)
 			}
-			render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: flow.Host,
-				GuestRetry: internal + "visit?" + (url.Values{"host": {flow.Host}, "next": {flow.Next}}).Encode()})
+			render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: displayHost, GuestRetry: retryURL})
+			return
+		}
+		if isClientAuth {
+			grant := a.issueGrantWithActorLocked("grant:client", 60*time.Second, key, account.Name)
+			a.mu.Unlock()
+			a.recordAudit("auth", "info", "TCP 客户端第三方登录", account.Name, displayHost, clientIP(r), account.Provider)
+			redirectClientAuth(w, r, a.admin, flow.ClientCallback, flow.ClientState, grant)
 			return
 		}
 		grant := a.issueGrantLocked("grant:"+flow.Revision, 45*time.Second, key)
@@ -229,7 +261,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 
 	a.saveMu.Lock()
 	a.mu.RLock()
-	if a.data.Social[flow.Provider] != flow.Config || a.data.Routes[flow.Host].Revision != flow.Revision {
+	if a.data.Social[flow.Provider] != flow.Config || (!isClientAuth && a.data.Routes[flow.Host].Revision != flow.Revision) {
 		a.mu.RUnlock()
 		a.saveMu.Unlock()
 		http.Error(w, "访问设置已变更，请重新登录", http.StatusForbidden)
@@ -263,12 +295,12 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			http.Error(w, "无法登记访客，请联系管理员", http.StatusInternalServerError)
 			return
 		}
-		a.recordAudit("auth", "info", "新访客等待审批", account.Name, flow.Host, clientIP(r), account.Provider)
+		a.recordAudit("auth", "info", "新访客等待审批", account.Name, displayHost, clientIP(r), account.Provider)
 	}
 	a.saveMu.Unlock()
 
 	a.mu.Lock()
-	if a.data.Social[flow.Provider] != flow.Config || a.data.Routes[flow.Host].Revision != flow.Revision {
+	if a.data.Social[flow.Provider] != flow.Config || (!isClientAuth && a.data.Routes[flow.Host].Revision != flow.Revision) {
 		a.mu.Unlock()
 		http.Error(w, "访问设置已变更，请重新登录", http.StatusForbidden)
 		return
@@ -280,8 +312,14 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 		if account.Status == "denied" {
 			message = "账号未获访问授权"
 		}
-		render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: flow.Host,
-			GuestRetry: internal + "visit?" + (url.Values{"host": {flow.Host}, "next": {flow.Next}}).Encode()})
+		render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: displayHost, GuestRetry: retryURL})
+		return
+	}
+	if isClientAuth {
+		grant := a.issueGrantWithActorLocked("grant:client", 60*time.Second, key, account.Name)
+		a.mu.Unlock()
+		a.recordAudit("auth", "info", "TCP 客户端第三方登录", account.Name, displayHost, clientIP(r), account.Provider)
+		redirectClientAuth(w, r, a.admin, flow.ClientCallback, flow.ClientState, grant)
 		return
 	}
 	grant := a.issueGrantLocked("grant:"+flow.Revision, 45*time.Second, key)

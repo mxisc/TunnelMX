@@ -34,7 +34,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if len(os.Args) < 2 {
-		log.Fatal("usage: lanrelay init|serve|agent|tcp|version|keygen|sign-manifest [options]")
+		log.Fatal("usage: lanrelay init|serve|agent|tcp|client|version|keygen|sign-manifest [options]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -46,6 +46,8 @@ func main() {
 		err = runAgent(ctx, os.Args[2:])
 	case "tcp":
 		err = runTCPProxy(ctx, os.Args[2:])
+	case "client":
+		err = runClientUI(ctx, os.Args[2:])
 	case "version":
 		fmt.Println(versionString())
 		return

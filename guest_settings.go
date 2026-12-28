@@ -121,19 +121,23 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	revokedKeys := make(map[string]struct{})
 	for id, value := range a.tickets {
-		if value.Scope == "admin" {
+		if value.Scope == "admin" || value.Scope == "client:admin" {
 			continue
 		}
 		switch {
 		case revokePassword && value.GuestID == "":
 			delete(a.tickets, id)
+			revokedKeys[id] = struct{}{}
 			revoked = true
 		case revokeGuest != "" && value.GuestID == revokeGuest:
 			delete(a.tickets, id)
+			revokedKeys[id] = struct{}{}
 			revoked = true
 		case revokeProvider != "" && value.GuestID != "" && a.data.Guests[value.GuestID].Provider == revokeProvider:
 			delete(a.tickets, id)
+			revokedKeys[id] = struct{}{}
 			revoked = true
 		}
 	}
@@ -142,6 +146,9 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 		next.Sessions = a.snapshotSessionsLocked(time.Now())
 	}
 	a.mu.Unlock()
+	if len(revokedKeys) > 0 {
+		go a.closeSessionStreams(revokedKeys)
+	}
 	if revoked {
 		if err := a.commitState(next); err != nil {
 			log.Printf("persist sessions: %v", err)

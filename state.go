@@ -52,12 +52,18 @@ type state struct {
 type ticket struct {
 	GuestID string
 	Scope   string
+	Actor   string `json:",omitempty"`
 	Expires time.Time
 }
 
 type authChallenge struct {
 	Scope   string
 	Expires time.Time
+}
+
+type activeStreamMeta struct {
+	Route      string
+	SessionKey string
 }
 
 type deviceTunnel struct {
@@ -67,9 +73,10 @@ type deviceTunnel struct {
 	version          string
 	platform         string
 	localTLS         bool
+	connectedAt      time.Time
 	lastUpdateNotice string
 	connMu           sync.Mutex
-	activeConns      map[net.Conn]struct{}
+	activeConns      map[net.Conn]activeStreamMeta
 }
 
 type trackedConn struct {
@@ -84,14 +91,18 @@ func (c *trackedConn) Close() error {
 }
 
 func (t *deviceTunnel) trackConn(conn net.Conn) net.Conn {
+	return t.trackStream(conn, "", "")
+}
+
+func (t *deviceTunnel) trackStream(conn net.Conn, routeHost, sessionKey string) net.Conn {
 	if t == nil || conn == nil {
 		return conn
 	}
 	t.connMu.Lock()
 	if t.activeConns == nil {
-		t.activeConns = make(map[net.Conn]struct{})
+		t.activeConns = make(map[net.Conn]activeStreamMeta)
 	}
-	t.activeConns[conn] = struct{}{}
+	t.activeConns[conn] = activeStreamMeta{Route: routeHost, SessionKey: sessionKey}
 	t.connMu.Unlock()
 	return &trackedConn{
 		Conn: conn,
@@ -101,6 +112,33 @@ func (t *deviceTunnel) trackConn(conn net.Conn) net.Conn {
 			t.connMu.Unlock()
 		},
 	}
+}
+
+func (t *deviceTunnel) closeMatchingStreams(match func(activeStreamMeta) bool) {
+	if t == nil {
+		return
+	}
+	t.connMu.Lock()
+	var conns []net.Conn
+	for c, meta := range t.activeConns {
+		if match(meta) {
+			conns = append(conns, c)
+			delete(t.activeConns, c)
+		}
+	}
+	t.connMu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+}
+
+func (t *deviceTunnel) closeRouteStreams(routeHost string) {
+	if routeHost == "" {
+		return
+	}
+	t.closeMatchingStreams(func(meta activeStreamMeta) bool {
+		return meta.Route == routeHost
+	})
 }
 
 func (t *deviceTunnel) closeActiveStreams() {
@@ -309,6 +347,11 @@ func (a *app) snapshotSessionsLocked(now time.Time) map[string]ticket {
 
 // issueSession must be called with a.saveMu held and a.mu unlocked.
 func (a *app) issueSession(scope string, duration time.Duration, guestID string) string {
+	return a.issueSessionWithActor(scope, duration, guestID, "")
+}
+
+// issueSessionWithActor must be called with a.saveMu held and a.mu unlocked.
+func (a *app) issueSessionWithActor(scope string, duration time.Duration, guestID, actor string) string {
 	now := time.Now()
 	a.mu.Lock()
 	if len(a.tickets) >= 512 {
@@ -323,7 +366,7 @@ func (a *app) issueSession(scope string, duration time.Duration, guestID string)
 		}
 	}
 	id := secret()
-	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
+	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID, Actor: actor}
 	data := a.data
 	data.Sessions = a.snapshotSessionsLocked(now)
 	a.mu.Unlock()
@@ -363,6 +406,10 @@ func (a *app) lookupTicket(id string) (ticket, bool) {
 }
 
 func (a *app) issueGrantLocked(scope string, duration time.Duration, guestID string) string {
+	return a.issueGrantWithActorLocked(scope, duration, guestID, "")
+}
+
+func (a *app) issueGrantWithActorLocked(scope string, duration time.Duration, guestID, actor string) string {
 	now := time.Now()
 	if len(a.tickets) >= 512 {
 		for key, value := range a.tickets {
@@ -375,8 +422,61 @@ func (a *app) issueGrantLocked(scope string, duration time.Duration, guestID str
 		}
 	}
 	id := secret()
-	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID}
+	a.tickets[digest(id)] = ticket{Scope: scope, Expires: now.Add(duration), GuestID: guestID, Actor: actor}
 	return id
+}
+
+func (a *app) validClientSessionLocked(id string) (ticket, string, bool) {
+	if id == "" {
+		return ticket{}, "", false
+	}
+	key := digest(id)
+	value, ok := a.tickets[key]
+	if !ok || !time.Now().Before(value.Expires) {
+		return ticket{}, "", false
+	}
+	if value.Scope != "client" && value.Scope != "client:admin" {
+		return ticket{}, "", false
+	}
+	if value.GuestID != "" && !a.guestAllowed(value.GuestID) {
+		return ticket{}, "", false
+	}
+	return value, key, true
+}
+
+func (a *app) closeSessionStreams(sessionKeys map[string]struct{}) {
+	if len(sessionKeys) == 0 {
+		return
+	}
+	a.mu.RLock()
+	tunnels := make([]*deviceTunnel, 0, len(a.tunnels))
+	for _, tunnel := range a.tunnels {
+		tunnels = append(tunnels, tunnel)
+	}
+	a.mu.RUnlock()
+	for _, tunnel := range tunnels {
+		tunnel.closeMatchingStreams(func(meta activeStreamMeta) bool {
+			if meta.SessionKey == "" {
+				return false
+			}
+			_, ok := sessionKeys[meta.SessionKey]
+			return ok
+		})
+	}
+}
+
+func (a *app) closeAllClientSessionStreams() {
+	a.mu.RLock()
+	tunnels := make([]*deviceTunnel, 0, len(a.tunnels))
+	for _, tunnel := range a.tunnels {
+		tunnels = append(tunnels, tunnel)
+	}
+	a.mu.RUnlock()
+	for _, tunnel := range tunnels {
+		tunnel.closeMatchingStreams(func(meta activeStreamMeta) bool {
+			return meta.SessionKey != ""
+		})
+	}
 }
 
 func (a *app) valid(id, scope string, consume bool) bool {
