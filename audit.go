@@ -107,7 +107,7 @@ func auditCategoryLabel(category string) string {
 	case "route":
 		return "域名映射"
 	case "system":
-		return "系统更新"
+		return "系统运维"
 	default:
 		return "其他"
 	}
@@ -231,11 +231,35 @@ func (s *auditStore) recordProxyError(host, ip, detail string) {
 		Time:     now,
 		Category: "system",
 		Level:    "error",
-		Event:    "代理转发异常",
+		Event:    "转发异常",
+		Actor:    "网关",
 		Target:   sanitizeAuditText(host, 120),
 		IP:       sanitizeAuditText(ip, 64),
-		Detail:   sanitizeAuditText(detail, 240),
+		Detail:   sanitizeAuditText("转发 "+host+" 失败："+detail, 240),
 	})
+}
+
+func formatAuditRow(e auditEntry) (actor, detail string) {
+	actor = e.Actor
+	if actor == "" {
+		switch e.Category {
+		case "device":
+			actor = "设备"
+		case "auth":
+			actor = "访客"
+		default:
+			actor = "网关"
+		}
+	}
+	detail = e.Detail
+	if detail == "" {
+		if e.Target != "" {
+			detail = "目标：" + e.Target
+		}
+	} else if e.Target != "" && !strings.Contains(detail, e.Target) {
+		detail = e.Target + " · " + detail
+	}
+	return actor, detail
 }
 
 func (s *auditStore) snapshotRows() []auditRow {
@@ -251,6 +275,7 @@ func (s *auditStore) snapshotRows() []auditRow {
 	for i := len(copied) - 1; i >= 0; i-- {
 		e := copied[i]
 		local := e.Time.Local()
+		actor, detail := formatAuditRow(e)
 		rows = append(rows, auditRow{
 			TimeShort:     local.Format("2006-01-02 15:04:05"),
 			TimeFull:      local.Format("2006-01-02 15:04:05 MST"),
@@ -258,10 +283,10 @@ func (s *auditStore) snapshotRows() []auditRow {
 			CategoryLabel: auditCategoryLabel(e.Category),
 			Level:         e.Level,
 			Event:         e.Event,
-			Actor:         e.Actor,
+			Actor:         actor,
 			Target:        e.Target,
 			IP:            e.IP,
-			Detail:        e.Detail,
+			Detail:        detail,
 		})
 	}
 	return rows
@@ -277,9 +302,10 @@ func (s *auditStore) clear(ip string) {
 		Time:     time.Now(),
 		Category: "system",
 		Level:    "warn",
-		Event:    "清空审计日志",
+		Event:    "清空日志",
 		Actor:    "管理员",
 		IP:       sanitizeAuditText(ip, 64),
+		Detail:   "已清空历史审计日志",
 	}}
 	s.rewriteFileLocked()
 }

@@ -103,17 +103,17 @@ func panelErrorSection(r *http.Request) string {
 		return "packages"
 	case strings.HasPrefix(action, "route-"):
 		return "routes"
-	case strings.HasPrefix(action, "guest-"):
+	case action == "access-save", strings.HasPrefix(action, "guest-"):
 		return "access"
+	case action == "security-save", strings.HasPrefix(action, "bruteforce-"):
+		return "security"
 	case action == "password-change":
 		if r.PostForm.Get("password_type") == "viewer" {
 			return "access"
 		}
-		return "system"
+		return "security"
 	case strings.HasPrefix(action, "update-") && action != "update-push-device":
-		return "system"
-	case strings.HasPrefix(action, "bruteforce-"):
-		return "system"
+		return "updates"
 	case r.URL.Path == internal+"build", action == "build-delete":
 		return "packages"
 	default:

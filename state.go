@@ -26,6 +26,7 @@ type device struct {
 }
 
 type route struct {
+	Name     string `json:",omitempty"`
 	Device   string
 	Target   string
 	Revision string

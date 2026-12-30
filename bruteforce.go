@@ -331,27 +331,27 @@ func (a *app) saveBruteForceSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "无法保存防爆破配置", http.StatusInternalServerError)
 		return
 	}
-	detail := "已关闭"
+	detail := "已关闭登录防爆破"
 	if cfg.Enabled {
-		detail = fmt.Sprintf("已启用 · %d 分钟内失败 %d 次封禁 %d 分钟", cfg.WindowMins, cfg.MaxFailures, cfg.LockMinutes)
+		detail = fmt.Sprintf("已开启登录防爆破（%d 分钟内失败 %d 次封禁 %d 分钟）", cfg.WindowMins, cfg.MaxFailures, cfg.LockMinutes)
 	} else {
 		a.brute.clearAll()
 	}
-	a.recordAudit("system", "info", "保存防爆破设置", "管理员", "", clientIP(r), detail)
-	http.Redirect(w, r, "/?sec=saved#system", http.StatusSeeOther)
+	a.recordAudit("system", "info", "更新防爆破", "管理员", "", clientIP(r), detail)
+	http.Redirect(w, r, "/?sec=saved#security", http.StatusSeeOther)
 }
 
 func (a *app) unblockBruteIP(w http.ResponseWriter, r *http.Request) {
 	ip := strings.TrimSpace(r.PostForm.Get("ip"))
 	if ip != "" && a.brute.unblock(ip) {
-		a.recordAudit("auth", "info", "解除 IP 封禁", "管理员", ip, clientIP(r), "")
+		a.recordAudit("auth", "info", "解除封禁", "管理员", ip, clientIP(r), "手动解除来源 "+ip+" 的登录封禁")
 	}
-	http.Redirect(w, r, "/?sec=unblocked#system", http.StatusSeeOther)
+	http.Redirect(w, r, "/?sec=unblocked#security", http.StatusSeeOther)
 }
 
 func (a *app) clearBruteBans(w http.ResponseWriter, r *http.Request) {
 	if n := a.brute.clearAll(); n > 0 {
-		a.recordAudit("auth", "warn", "清空封禁列表", "管理员", "", clientIP(r), fmt.Sprintf("解除 %d 个 IP", n))
+		a.recordAudit("auth", "warn", "清空封禁", "管理员", "", clientIP(r), fmt.Sprintf("已清空全部登录封禁（共解除 %d 个来源）", n))
 	}
-	http.Redirect(w, r, "/?sec=cleared#system", http.StatusSeeOther)
+	http.Redirect(w, r, "/?sec=cleared#security", http.StatusSeeOther)
 }

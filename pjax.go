@@ -3,9 +3,15 @@ package main
 import "net/http"
 
 const paneScript = `(() => {
+  try {
+    const saved = localStorage.getItem("tunnelmx_theme");
+    document.documentElement.dataset.theme = saved === "dark" ? "dark" : "light";
+  } catch {
+    document.documentElement.dataset.theme = "light";
+  }
   if (document.body.dataset.pane) return;
-  const panes = new Set(["devices", "routes", "packages", "access", "system", "audit"]);
-  const aliases = { pipeline: "packages", "guest-auth": "access", "hot-update": "system", password: "system" };
+  const panes = new Set(["devices", "routes", "packages", "access", "security", "updates", "audit"]);
+  const aliases = { tunnels: "devices", pipeline: "packages", "guest-auth": "access", password: "security", system: "updates", "hot-update": "updates" };
   const raw = location.hash.replace(/^#/, "");
   const id = aliases[raw] || raw;
   document.body.dataset.pane = panes.has(id) ? id : "devices";
@@ -157,7 +163,7 @@ const pjaxScript = `
   }
 
   function resolvePane(hash, root = document) {
-    const aliases = { pipeline: "packages", "guest-auth": "access", "hot-update": "system", password: "system" };
+    const aliases = { tunnels: "devices", pipeline: "packages", "guest-auth": "access", password: "security", system: "updates", "hot-update": "updates" };
     const raw = (hash || "").replace(/^#/, "");
     const id = aliases[raw] || raw;
     if (id) {
@@ -179,7 +185,7 @@ const pjaxScript = `
     document.title = page.title;
     const nextHash = targetHash !== undefined ? targetHash : location.hash;
 
-    const inPlaceSelectors = [".sidebar", ".topbar", "#rename-dialog", "#guide-dialog", "#pipeline-dialog"];
+    const inPlaceSelectors = [".sidebar", ".topbar", "#route-dialog", "#rename-dialog", "#guide-dialog", "#pipeline-dialog"];
     const canPatchPanel =
       document.body.classList.contains("app-body") &&
       page.body.classList.contains("app-body") &&

@@ -194,7 +194,11 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	}
 	ok, _ := a.verifyAuthCredential("change:admin", adminHash, current)
 	if !ok {
-		a.recordAudit("auth", "warn", "修改密码失败", "管理员", target, clientIP(r), "当前密码验证失败")
+		pwLabel := "管理员"
+		if target == "viewer" {
+			pwLabel = "访客"
+		}
+		a.recordAudit("auth", "warn", "改密失败", "管理员", "", clientIP(r), "修改"+pwLabel+"密码失败：当前密码校验未通过")
 		http.Error(w, "当前管理员密码不正确或会话已失效", http.StatusUnauthorized)
 		return
 	}
@@ -237,12 +241,12 @@ func (a *app) changePassword(w http.ResponseWriter, r *http.Request, sessionID s
 	go a.closeAllClientSessionStreams()
 	id := a.issueSession("admin", loginLifetime, "")
 	setSession(w, id)
-	eventName := "修改管理员密码"
-	section := "system"
+	pwLabel := "管理员"
+	section := "security"
 	if target == "viewer" {
-		eventName = "修改访客密码"
+		pwLabel = "访客"
 		section = "access"
 	}
-	a.recordAudit("auth", "info", eventName, "管理员", target, clientIP(r), "")
+	a.recordAudit("auth", "info", "修改密码", "管理员", "", clientIP(r), "已更新"+pwLabel+"密码，并吊销原有会话")
 	http.Redirect(w, r, "/?password="+target+"#"+section, http.StatusSeeOther)
 }

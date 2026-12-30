@@ -73,41 +73,48 @@ const passwordScript = `
         let active = fields[0];
         const submitted = [];
         const values = new Map();
+        const optional = form.hasAttribute("data-password-optional");
 
         try {
-          for (const field of fields) {
-            active = field;
-            const bytes = encoder.encode(field.value);
-            if (field.hasAttribute("data-new-password") && (bytes.length < 10 || bytes.length > 32)) {
-              throw new Error("密码需为 10–32 字节");
-            }
-            values.set(field.dataset.passwordName, field);
-          }
-
-          const newField = values.get("new_password");
-          const confirmField = values.get("confirm_password");
-          if (newField && confirmField && newField.value !== confirmField.value) {
-            active = confirmField;
-            throw new Error("两次输入的新密码需一致");
-          }
-
-          for (const field of fields) {
-            active = field;
-            const bytes = encoder.encode(field.value);
-            let value = field.value;
-            if (!field.hasAttribute("data-legacy-password")) {
-              if (!globalThis.crypto?.subtle) {
-                throw new Error("请通过 HTTPS 或本机回环地址打开此页面");
+          const allEmpty = optional && fields.every(f => f.value === "");
+          if (!allEmpty) {
+            for (const field of fields) {
+              active = field;
+              if (optional && field.value === "") {
+                throw new Error("修改密码时请完整填写当前密码与新密码");
               }
-              const salt = field.dataset.authSalt;
-              const nonce = field.dataset.authNonce;
-              if (salt && nonce) {
-                value = await deriveProof(bytes, salt, nonce);
-              } else {
-                value = "sha256:" + toHex(await crypto.subtle.digest("SHA-256", bytes));
+              const bytes = encoder.encode(field.value);
+              if (field.hasAttribute("data-new-password") && (bytes.length < 10 || bytes.length > 32)) {
+                throw new Error("密码需为 10–32 字节");
               }
+              values.set(field.dataset.passwordName, field);
             }
-            submitted.push([field.dataset.passwordName, value]);
+
+            const newField = values.get("new_password");
+            const confirmField = values.get("confirm_password");
+            if (newField && confirmField && newField.value !== confirmField.value) {
+              active = confirmField;
+              throw new Error("两次输入的新密码需一致");
+            }
+
+            for (const field of fields) {
+              active = field;
+              const bytes = encoder.encode(field.value);
+              let value = field.value;
+              if (!field.hasAttribute("data-legacy-password")) {
+                if (!globalThis.crypto?.subtle) {
+                  throw new Error("请通过 HTTPS 或本机回环地址打开此页面");
+                }
+                const salt = field.dataset.authSalt;
+                const nonce = field.dataset.authNonce;
+                if (salt && nonce) {
+                  value = await deriveProof(bytes, salt, nonce);
+                } else {
+                  value = "sha256:" + toHex(await crypto.subtle.digest("SHA-256", bytes));
+                }
+              }
+              submitted.push([field.dataset.passwordName, value]);
+            }
           }
 
           if (window.tunnelMXSubmit) {

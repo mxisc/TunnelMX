@@ -17,6 +17,8 @@ const packageSelectorScript = pjaxScript + `
   let lifecycle;
   let savedDeviceSearch = "";
   let savedDeviceFilter = "all";
+  let savedRouteSearch = "";
+  let savedRouteFilter = "all";
   let savedAuditSearch = "";
   let savedAuditFilter = "all";
   let savedBuildVersion = "";
@@ -30,6 +32,8 @@ const packageSelectorScript = pjaxScript + `
     if (!document.body.classList.contains("app-body")) {
       savedDeviceSearch = "";
       savedDeviceFilter = "all";
+      savedRouteSearch = "";
+      savedRouteFilter = "all";
       savedAuditSearch = "";
       savedAuditFilter = "all";
       savedBuildVersion = "";
@@ -218,6 +222,13 @@ const packageSelectorScript = pjaxScript + `
     }, { signal });
 
     (() => {
+      const routeDialog = document.getElementById("route-dialog");
+      const routeDialogTitle = document.getElementById("route-dialog-title");
+      const routeNameInput = document.getElementById("route-name-input");
+      const routeDeviceSelect = document.getElementById("route-device-select");
+      const routeHostInput = document.getElementById("route-host-input");
+      const routeSchemeSelect = document.getElementById("route-scheme");
+      const routeTargetInput = document.getElementById("route-target");
       const renameDialog = document.getElementById("rename-dialog");
       const renameIdInput = document.getElementById("rename-device-id");
       const renameNameInput = document.getElementById("rename-device-name");
@@ -229,6 +240,51 @@ const packageSelectorScript = pjaxScript + `
       const tcpResetHost = document.getElementById("tcp-reset-host");
       const tcpCopyBtn = document.getElementById("tcp-copy-btn");
       document.addEventListener("click", event => {
+        const themeBtn = event.target.closest("[data-theme-toggle]");
+        if (themeBtn) {
+          const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+          document.documentElement.dataset.theme = next;
+          try { localStorage.setItem("tunnelmx_theme", next); } catch {}
+          return;
+        }
+        const editRouteBtn = event.target.closest("[data-edit-route-host]");
+        if (editRouteBtn && routeDialog) {
+          routeDialog.querySelector("[data-submit-error]")?.remove();
+          if (routeDialogTitle) routeDialogTitle.textContent = "编辑域名映射";
+          const fullHost = editRouteBtn.dataset.editRouteHost || "";
+          const label = fullHost.split(".")[0] || "";
+          const presetDevice = editRouteBtn.dataset.editRouteDevice || "";
+          const rawTarget = editRouteBtn.dataset.editRouteTarget || "";
+          const m = rawTarget.match(/^(https?|tcp):\/\/(.*)$/);
+          if (routeNameInput) routeNameInput.value = editRouteBtn.dataset.editRouteName || "";
+          if (routeDeviceSelect && presetDevice && Array.from(routeDeviceSelect.options).some(opt => opt.value === presetDevice)) {
+            routeDeviceSelect.value = presetDevice;
+          }
+          if (routeHostInput) routeHostInput.value = label;
+          if (routeSchemeSelect && m) {
+            routeSchemeSelect.value = m[1];
+            routeSchemeSelect.dispatchEvent(new Event("change"));
+          }
+          if (routeTargetInput) routeTargetInput.value = m ? m[2] : rawTarget;
+          routeDialog.showModal();
+          routeNameInput?.focus();
+          return;
+        }
+        const routeOpenBtn = event.target.closest("[data-open-route-dialog]");
+        if (routeOpenBtn && routeDialog) {
+          routeDialog.querySelector("[data-submit-error]")?.remove();
+          if (routeDialogTitle) routeDialogTitle.textContent = "添加域名映射";
+          if (routeNameInput) routeNameInput.value = "";
+          const presetDevice = routeOpenBtn.dataset.openRouteDialog || "";
+          if (routeDeviceSelect && presetDevice && Array.from(routeDeviceSelect.options).some(opt => opt.value === presetDevice)) {
+            routeDeviceSelect.value = presetDevice;
+          }
+          if (routeHostInput) routeHostInput.value = "";
+          if (routeTargetInput) routeTargetInput.value = "";
+          routeDialog.showModal();
+          routeNameInput?.focus();
+          return;
+        }
         const tcpBtn = event.target.closest("[data-tcp-host]");
         if (tcpBtn && tcpDialog) {
           const host = tcpBtn.dataset.tcpHost || "";
@@ -320,6 +376,52 @@ const packageSelectorScript = pjaxScript + `
         }, { signal });
       }
       applyDeviceFilter();
+    })();
+
+    (() => {
+      const searchInput = document.getElementById("route-search");
+      const filterButtons = Array.from(document.querySelectorAll("[data-route-filter]"));
+      const routeRows = Array.from(document.querySelectorAll("[data-route-row]"));
+      const emptyHint = document.getElementById("route-filter-empty");
+      if (!routeRows.length) return;
+
+      if (searchInput && savedRouteSearch) {
+        searchInput.value = savedRouteSearch;
+      }
+      if (!filterButtons.some(btn => (btn.dataset.routeFilter || "all") === savedRouteFilter)) {
+        savedRouteFilter = "all";
+      }
+      let activeFilter = savedRouteFilter;
+      for (const btn of filterButtons) {
+        btn.classList.toggle("is-active", (btn.dataset.routeFilter || "all") === activeFilter);
+      }
+
+      const applyRouteFilter = () => {
+        const q = (searchInput?.value || "").trim().toLowerCase();
+        savedRouteSearch = searchInput?.value || "";
+        savedRouteFilter = activeFilter;
+        let visible = 0;
+        for (const row of routeRows) {
+          const kindMatch = activeFilter === "all" || row.dataset.routeKind === activeFilter;
+          const textMatch = !q || (row.dataset.routeSearch || "").toLowerCase().includes(q);
+          const show = kindMatch && textMatch;
+          row.hidden = !show;
+          if (show) visible++;
+        }
+        if (emptyHint) emptyHint.hidden = visible > 0;
+      };
+
+      searchInput?.addEventListener("input", applyRouteFilter, { signal });
+      for (const btn of filterButtons) {
+        btn.addEventListener("click", () => {
+          activeFilter = btn.dataset.routeFilter || "all";
+          for (const other of filterButtons) {
+            other.classList.toggle("is-active", other === btn);
+          }
+          applyRouteFilter();
+        }, { signal });
+      }
+      applyRouteFilter();
     })();
 
     (() => {

@@ -257,7 +257,11 @@ func (a *app) checkLoginPassword(r *http.Request, scope, target, hash, password 
 	justBlocked := a.brute.finishAttempt(ip, reason, target, ok, bfCfg, isGuest)
 	if !ok {
 		if justBlocked {
-			a.recordAudit("auth", "error", "触发防爆破封禁", actor, target, ip, fmt.Sprintf("连续失败 %d 次，封禁 %d 分钟", bfCfg.MaxFailures, bfCfg.LockMinutes))
+			banDetail := fmt.Sprintf("连续失败 %d 次，已封禁 %d 分钟", bfCfg.MaxFailures, bfCfg.LockMinutes)
+			if target != "" {
+				banDetail = fmt.Sprintf("访问 %s %s", target, banDetail)
+			}
+			a.recordAudit("auth", "error", "触发封禁", actor, target, ip, banDetail)
 			return http.StatusTooManyRequests, "登录失败，请稍后再试"
 		}
 		return http.StatusUnauthorized, "密码不正确"
@@ -318,7 +322,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	status, result := a.checkLoginPassword(r, "login:viewer", hostname, viewerHash, r.PostForm.Get("password"))
 	if status != 0 {
 		if status == http.StatusUnauthorized {
-			a.recordAudit("auth", "warn", "访客密码错误", "访客", hostname, clientIP(r), result)
+			a.recordAudit("auth", "warn", "登录失败", "访客", hostname, clientIP(r), "访问 "+hostname+" 密码校验失败："+result)
 		}
 		view.LoginError = result
 		renderStatus(w, "visit", view, status)
@@ -367,7 +371,7 @@ func (a *app) visit(w http.ResponseWriter, r *http.Request) {
 	}
 	code := a.issueGrantLocked("grant:"+mapping.Revision, 45*time.Second, "")
 	a.mu.Unlock()
-	a.recordAudit("auth", "info", "访客密码登录", "访客", hostname, clientIP(r), "")
+	a.recordAudit("auth", "info", "密码登录", "访客", hostname, clientIP(r), "通过共享密码登录并访问 "+hostname)
 	redirectGuest(w, r, hostname, next, code)
 }
 
@@ -485,8 +489,12 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		}
 		detail += "local-tls"
 	}
+	onlineDetail := "设备「" + deviceName + "」建立隧道连接"
+	if detail != "" {
+		onlineDetail += "（" + detail + "）"
+	}
 	peerIP := clientIP(r)
-	a.recordAudit("device", "info", "设备上线", "", deviceName, peerIP, detail)
+	a.recordAudit("device", "info", "上线连接", "设备", deviceName, peerIP, onlineDetail)
 	<-session.CloseChan()
 	a.mu.Lock()
 	if a.tunnels[id] == tunnel {
@@ -494,7 +502,7 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Unlock()
 	log.Printf("device %s disconnected", id)
-	a.recordAudit("device", "info", "设备离线", "", deviceName, peerIP, "")
+	a.recordAudit("device", "info", "断开离线", "设备", deviceName, peerIP, "设备「"+deviceName+"」断开隧道连接")
 }
 
 func isCacheableStaticResponse(res *http.Response) bool {
@@ -701,6 +709,9 @@ func newTunnelProxy(tunnel *deviceTunnel, audit *auditStore) *httputil.ReversePr
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+				return
+			}
 			info := r.Context().Value(proxyRouteKey{}).(proxyRoute)
 			log.Printf("proxy %s: %v", info.publicHost, err)
 			audit.recordProxyError(info.publicHost, clientIP(r), err.Error())

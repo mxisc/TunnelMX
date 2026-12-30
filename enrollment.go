@@ -77,7 +77,8 @@ func (a *app) enroll(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.saveMu.Unlock()
-			a.recordAudit("device", "info", "新设备登记", "", strings.TrimSpace(request.Name), clientIP(r), id)
+			devName := strings.TrimSpace(request.Name)
+			a.recordAudit("device", "info", "申请接入", "设备", devName, clientIP(r), "设备「"+devName+"」（"+id+"）发起接入登记，等待审批")
 			w.Header().Set("Retry-After", "15")
 			w.WriteHeader(http.StatusAccepted)
 			return

@@ -164,7 +164,7 @@ func (a *app) clientAuth(w http.ResponseWriter, r *http.Request) {
 		status, result := a.checkLoginPassword(r, "login:admin", "4层客户端", adminHash, r.PostForm.Get("password"))
 		if status != 0 {
 			if status == http.StatusUnauthorized {
-				a.recordAudit("auth", "warn", "TCP 客户端管理员登录失败", "管理员", displayHost, clientIP(r), result)
+				a.recordAudit("auth", "warn", "登录失败", "管理员", displayHost, clientIP(r), "TCP 客户端管理员验证失败（目标 "+displayHost+"）："+result)
 			}
 			view.AdminLoginOpen = true
 			view.AdminLoginError = result
@@ -200,7 +200,7 @@ func (a *app) clientAuth(w http.ResponseWriter, r *http.Request) {
 		}
 		code := a.issueGrantWithActorLocked("grant:client:admin", 60*time.Second, "", "管理员")
 		a.mu.Unlock()
-		a.recordAudit("auth", "info", "TCP 客户端管理员登录", "管理员", displayHost, clientIP(r), "")
+		a.recordAudit("auth", "info", "客户端登录", "管理员", displayHost, clientIP(r), "登录 TCP 客户端（目标 "+displayHost+"）")
 		redirectClientAuth(w, r, a.admin, cbURL.String(), stateParam, code)
 		return
 	}
@@ -212,7 +212,7 @@ func (a *app) clientAuth(w http.ResponseWriter, r *http.Request) {
 	status, result := a.checkLoginPassword(r, "login:viewer", "4层客户端", viewerHash, r.PostForm.Get("password"))
 	if status != 0 {
 		if status == http.StatusUnauthorized {
-			a.recordAudit("auth", "warn", "TCP 客户端访客密码错误", "访客", displayHost, clientIP(r), result)
+			a.recordAudit("auth", "warn", "登录失败", "访客", displayHost, clientIP(r), "TCP 客户端访客密码验证失败（目标 "+displayHost+"）："+result)
 		}
 		view.LoginError = result
 		renderStatus(w, "client-auth", view, status)
@@ -257,7 +257,7 @@ func (a *app) clientAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	code := a.issueGrantWithActorLocked("grant:client", 60*time.Second, "", "访客")
 	a.mu.Unlock()
-	a.recordAudit("auth", "info", "TCP 客户端访客登录", "访客", displayHost, clientIP(r), "")
+	a.recordAudit("auth", "info", "客户端登录", "访客", displayHost, clientIP(r), "通过共享密码登录 TCP 客户端（目标 "+displayHost+"）")
 	redirectClientAuth(w, r, a.admin, cbURL.String(), stateParam, code)
 }
 
@@ -343,7 +343,7 @@ func (a *app) clientAuthLogout(w http.ResponseWriter, r *http.Request) {
 		if actor == "" {
 			actor = "访客"
 		}
-		a.recordAudit("auth", "info", "TCP 客户端退出登录", actor, "", clientIP(r), "")
+		a.recordAudit("auth", "info", "退出登录", actor, "", clientIP(r), "退出 TCP 客户端会话并断开活跃连接")
 	} else {
 		a.saveMu.Unlock()
 	}
@@ -515,11 +515,11 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 	justBlocked := a.brute.finishAttempt(ip, "TCP 隧道鉴权", hostname, validToken, bfCfg, false)
 	if !validToken {
 		if justBlocked {
-			a.recordAudit("auth", "error", "触发防爆破封禁", "TCP 客户端", hostname, ip, fmt.Sprintf("连续失败 %d 次，封禁 %d 分钟", bfCfg.MaxFailures, bfCfg.LockMinutes))
+			a.recordAudit("auth", "error", "触发封禁", "客户端", hostname, ip, fmt.Sprintf("连接 %s 鉴权连续失败 %d 次，已封禁 %d 分钟", hostname, bfCfg.MaxFailures, bfCfg.LockMinutes))
 			http.Error(w, "连接失败，请稍后再试", http.StatusTooManyRequests)
 			return
 		}
-		a.recordAudit("auth", "warn", "TCP 鉴权失败", "TCP 客户端", hostname, ip, "令牌或会话无效")
+		a.recordAudit("auth", "warn", "鉴权失败", "客户端", hostname, ip, "连接 "+hostname+" 被拒绝：令牌或会话无效")
 		http.Error(w, "访问认证无效或已过期", http.StatusUnauthorized)
 		return
 	}
@@ -533,6 +533,9 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 	backend, err := openTarget(dialCtx, tunnel.session, target.Host)
 	dialCancel()
 	if err != nil {
+		if r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+			return
+		}
 		a.audit.recordProxyError(hostname, ip, err.Error())
 		http.Error(w, "无法连接内网目标", http.StatusBadGateway)
 		return
@@ -557,7 +560,7 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 	defer ws.CloseNow()
 	ws.SetReadLimit(-1)
 
-	a.recordAudit("route", "info", "TCP 隧道连接", actor, hostname, ip, target.Host)
+	a.recordAudit("route", "info", "建立连接", actor, hostname, ip, "经 "+hostname+" 建立 TCP 转发至 "+target.Host)
 
 	connCtx, cancel := context.WithCancel(r.Context())
 	defer cancel()

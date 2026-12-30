@@ -96,18 +96,18 @@ func (a *app) saveUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.updateState = updateCache{}
 	a.mu.Unlock()
-	detail := "已关闭"
+	detail := "已关闭全平台热更新"
 	if cfg.Enabled {
-		detail = "已启用"
+		detail = "已启用全平台热更新"
 		if cfg.AutoCheck {
 			detail += " · 自动检查"
 		}
 		if cfg.AllowServerUpdate {
-			detail += " · 允许 Server 更新"
+			detail += " · 允许服务端更新"
 		}
 	}
-	a.recordAudit("system", "info", "保存热更新设置", "管理员", "", clientIP(r), detail)
-	http.Redirect(w, r, "/?update=saved#system", http.StatusSeeOther)
+	a.recordAudit("system", "info", "更新热更新", "管理员", "", clientIP(r), detail)
+	http.Redirect(w, r, "/?update=saved#updates", http.StatusSeeOther)
 }
 
 func (a *app) ensureUpdateCheckAsync() {
@@ -262,15 +262,15 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 	case "update-check":
 		if m, err := a.checkUpdateManifest(r.Context()); err != nil {
 			log.Printf("check update manifest: %v", err)
-			a.recordAudit("system", "warn", "检查线上版本失败", "管理员", "", clientIP(r), err.Error())
+			a.recordAudit("system", "warn", "检查版本", "管理员", "", clientIP(r), "检查线上版本失败："+err.Error())
 		} else {
-			a.recordAudit("system", "info", "检查线上版本", "管理员", m.Version, clientIP(r), "")
+			a.recordAudit("system", "info", "检查版本", "管理员", m.Version, clientIP(r), "检查线上版本成功，当前最新版本为 "+m.Version)
 		}
-		if r.PostForm.Get("section") == "devices" {
+		if sec := r.PostForm.Get("section"); sec == "tunnels" || sec == "devices" {
 			http.Redirect(w, r, "/?update=checked#devices", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/?update=checked#system", http.StatusSeeOther)
+		http.Redirect(w, r, "/?update=checked#updates", http.StatusSeeOther)
 
 	case "update-push-device":
 		if !cfg.Enabled {
@@ -278,12 +278,18 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			return
 		}
 		deviceID := r.PostForm.Get("device")
+		a.mu.RLock()
+		devName := a.data.Devices[deviceID].Name
+		a.mu.RUnlock()
+		if devName == "" {
+			devName = deviceID
+		}
 		if err := a.pushDeviceUpdate(r.Context(), deviceID); err != nil {
-			a.recordAudit("system", "warn", "推送设备热更新失败", "管理员", deviceID, clientIP(r), err.Error())
+			a.recordAudit("system", "warn", "推送更新", "管理员", devName, clientIP(r), "向设备「"+devName+"」推送热更新失败："+err.Error())
 			http.Error(w, "推送热更新失败: "+err.Error(), http.StatusBadGateway)
 			return
 		}
-		a.recordAudit("system", "info", "推送设备热更新", "管理员", deviceID, clientIP(r), "")
+		a.recordAudit("system", "info", "推送更新", "管理员", devName, clientIP(r), "向设备「"+devName+"」推送热更新")
 		http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
 
 	case "update-push-all":
@@ -310,12 +316,12 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 			}(id)
 		}
 		wg.Wait()
-		a.recordAudit("system", "info", "批量推送热更新", "管理员", "", clientIP(r), strconv.Itoa(len(ids))+" 台在线设备")
-		if r.PostForm.Get("section") == "devices" {
+		a.recordAudit("system", "info", "批量更新", "管理员", "", clientIP(r), "向全部 "+strconv.Itoa(len(ids))+" 台在线设备推送热更新")
+		if sec := r.PostForm.Get("section"); sec == "tunnels" || sec == "devices" {
 			http.Redirect(w, r, "/?update=pushed#devices", http.StatusSeeOther)
 			return
 		}
-		http.Redirect(w, r, "/?update=pushed#system", http.StatusSeeOther)
+		http.Redirect(w, r, "/?update=pushed#updates", http.StatusSeeOther)
 
 	case "update-server":
 		if !cfg.Enabled || !cfg.AllowServerUpdate {
@@ -334,14 +340,14 @@ func (a *app) handleUpdateAction(w http.ResponseWriter, r *http.Request, session
 		}
 		updated, err := applyBinaryUpdate(r.Context(), client, exePath, manifest, cfg.DownloadProxy)
 		if err != nil {
-			a.recordAudit("system", "error", "Server 热更新失败", "管理员", manifest.Version, clientIP(r), err.Error())
+			a.recordAudit("system", "error", "升级服务端", "管理员", manifest.Version, clientIP(r), "服务端热更新至 "+manifest.Version+" 失败："+err.Error())
 			http.Error(w, "Server 热更新失败: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		if updated {
-			a.recordAudit("system", "info", "触发 Server 热更新", "管理员", manifest.Version, clientIP(r), "正在重启")
+			a.recordAudit("system", "info", "升级服务端", "管理员", manifest.Version, clientIP(r), "触发服务端热更新至 "+manifest.Version+"，正在重启")
 		}
-		http.Redirect(w, r, "/?update=server#system", http.StatusSeeOther)
+		http.Redirect(w, r, "/?update=server#updates", http.StatusSeeOther)
 		if updated {
 			go func() {
 				time.Sleep(300 * time.Millisecond)

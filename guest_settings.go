@@ -17,6 +17,7 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 	revokePassword := false
 	var revokeProvider string
 	var revokeGuest string
+	var deletedGuestName string
 	switch r.PostForm.Get("action") {
 	case "guest-password":
 		data.DisableGuestPassword = r.PostForm.Get("enabled") != "on"
@@ -65,10 +66,12 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 		data.Guests[id] = account
 	case "guest-delete":
 		id := r.PostForm.Get("guest")
-		if _, exists := data.Guests[id]; !exists {
+		account, exists := data.Guests[id]
+		if !exists {
 			http.NotFound(w, r)
 			return
 		}
+		deletedGuestName = account.Name
 		data.Guests = maps.Clone(data.Guests)
 		delete(data.Guests, id)
 		revokeGuest = id
@@ -90,26 +93,44 @@ func (a *app) updateGuestSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.PostForm.Get("action") {
 	case "guest-password":
-		detail := "已开启共享密码登录"
+		detail := "已开启访客共享密码登录"
 		if data.DisableGuestPassword {
-			detail = "已关闭共享密码登录"
+			detail = "已关闭访客共享密码登录"
 		}
-		a.recordAudit("auth", "info", "更新访客密码策略", "管理员", "", clientIP(r), detail)
+		a.recordAudit("auth", "info", "更新访客策略", "管理员", "", clientIP(r), detail)
 	case "guest-provider":
 		id := r.PostForm.Get("provider")
-		detail := "未启用"
-		if data.Social[id].Enabled {
-			detail = "已启用"
+		name := id
+		if p, ok := findSocialProvider(id); ok {
+			name = p.Name
 		}
-		a.recordAudit("auth", "info", "更新第三方登录配置", "管理员", id, clientIP(r), detail)
+		detail := "已关闭 " + name + " 第三方登录"
+		if data.Social[id].Enabled {
+			detail = "已启用 " + name + " 第三方登录"
+		}
+		a.recordAudit("auth", "info", "配置第三方登录", "管理员", name, clientIP(r), detail)
 	case "guest-approve":
 		id := r.PostForm.Get("guest")
-		a.recordAudit("auth", "info", "批准访客账号", "管理员", data.Guests[id].Name, clientIP(r), data.Guests[id].Provider)
+		acc := data.Guests[id]
+		pName := acc.Provider
+		if p, ok := findSocialProvider(acc.Provider); ok {
+			pName = p.Name
+		}
+		a.recordAudit("auth", "info", "批准访客", "管理员", acc.Name, clientIP(r), "批准 "+pName+" 访客「"+acc.Name+"」的访问权限")
 	case "guest-deny":
 		id := r.PostForm.Get("guest")
-		a.recordAudit("auth", "warn", "拒绝/撤销访客账号", "管理员", data.Guests[id].Name, clientIP(r), data.Guests[id].Provider)
+		acc := data.Guests[id]
+		pName := acc.Provider
+		if p, ok := findSocialProvider(acc.Provider); ok {
+			pName = p.Name
+		}
+		a.recordAudit("auth", "warn", "撤销访客", "管理员", acc.Name, clientIP(r), "拒绝或撤销 "+pName+" 访客「"+acc.Name+"」的访问权限")
 	case "guest-delete":
-		a.recordAudit("auth", "warn", "移除访客账号", "管理员", r.PostForm.Get("guest"), clientIP(r), "")
+		name := deletedGuestName
+		if name == "" {
+			name = r.PostForm.Get("guest")
+		}
+		a.recordAudit("auth", "warn", "移除访客", "管理员", name, clientIP(r), "移除访客账号「"+name+"」")
 	}
 	var next state
 	revoked := false

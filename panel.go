@@ -20,11 +20,12 @@ import (
 type deviceRow struct {
 	ID, Name, Review, Version, Platform, UpdateStatus string
 	Online, Paused                                    bool
+	Routes                                            []routeRow
 }
 
 type routeRow struct {
-	Hostname, Device, Target, Token string
-	Paused, IsTCP                   bool
+	Name, DisplayName, Hostname, Device, DeviceID, Target, Token string
+	Online, Paused, IsTCP                                        bool
 }
 
 type page struct {
@@ -48,7 +49,7 @@ type page struct {
 	UpdateEnabled, UpdateAutoCheck, UpdateAllowServer  bool
 	UpdateInterval                                     int
 	UpdateChannel, UpdatePublicKey                     string
-	UpdateProxy, UpdateNotice, SecurityNotice          string
+	UpdateProxy, UpdateNotice, SecurityNotice, AccessNotice string
 	BruteEnabled, BruteProtectGuest                    bool
 	BruteMaxFailures, BruteWindowMins, BruteLockMinutes int
 	BlockedIPs                                         []bruteBlockedRow
@@ -58,7 +59,7 @@ type page struct {
 	UpdateServerReady                                  bool
 	UpdateAvailable                                    bool
 	Online, Pending, Approved, Rejected                int
-	Paused, Connected                                  int
+	Paused, Connected, TCPRoutes, WebRoutes            int
 	PendingGuests, EnabledMethods, OutdatedDevices     int
 	Hostname, CSRF, Domain, PreconnectOrigin           string
 	Devices                                            []deviceRow
@@ -109,6 +110,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			CurrentPlatform: currentPlatformKey(),
 			UpdateNotice:    r.URL.Query().Get("update"),
 			SecurityNotice:  r.URL.Query().Get("sec"),
+			AccessNotice:    r.URL.Query().Get("access"),
 		}
 		for key, value := range a.data.Devices {
 			tunnel := a.tunnels[key]
@@ -142,13 +144,29 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		}
 		for key, value := range a.data.Routes {
 			dev := a.data.Devices[value.Device]
+			tunnel := a.tunnels[value.Device]
+			online := tunnel != nil && tunnel.session != nil && !tunnel.session.IsClosed()
+			isTCP := strings.HasPrefix(value.Target, "tcp://")
+			if isTCP {
+				view.TCPRoutes++
+			} else {
+				view.WebRoutes++
+			}
+			displayName := value.Name
+			if displayName == "" {
+				displayName, _, _ = strings.Cut(key, ".")
+			}
 			view.Routes = append(view.Routes, routeRow{
-				Hostname: key,
-				Device:   dev.Name,
-				Target:   value.Target,
-				Token:    value.Token,
-				Paused:   dev.Paused,
-				IsTCP:    strings.HasPrefix(value.Target, "tcp://"),
+				Name:        value.Name,
+				DisplayName: displayName,
+				Hostname:    key,
+				Device:      dev.Name,
+				DeviceID:    value.Device,
+				Target:      value.Target,
+				Token:       value.Token,
+				Online:      online,
+				Paused:      dev.Paused,
+				IsTCP:       isTCP,
 			})
 		}
 		view.GuestPassword = !a.data.DisableGuestPassword
@@ -265,6 +283,13 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			return view.Devices[i].ID < view.Devices[j].ID
 		})
 		sort.Slice(view.Routes, func(i, j int) bool { return view.Routes[i].Hostname < view.Routes[j].Hostname })
+		routesByDevice := make(map[string][]routeRow, len(view.Devices))
+		for _, rt := range view.Routes {
+			routesByDevice[rt.DeviceID] = append(routesByDevice[rt.DeviceID], rt)
+		}
+		for i := range view.Devices {
+			view.Devices[i].Routes = routesByDevice[view.Devices[i].ID]
+		}
 		if failure.section == "packages" && r.PostForm.Get("action") == "pipeline-save" {
 			view.BuildRepo = r.PostForm.Get("repo")
 			view.BuildRef = r.PostForm.Get("ref")
@@ -294,7 +319,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		status, result := a.checkLoginPassword(r, "login:admin", "管理后台", adminHash, r.PostForm.Get("password"))
 		if status != 0 {
 			if status == http.StatusUnauthorized {
-				a.recordAudit("auth", "warn", "管理员登录失败", "管理员", "", clientIP(r), result)
+				a.recordAudit("auth", "warn", "登录失败", "管理员", "", clientIP(r), "登录管理后台失败："+result)
 			}
 			nonce, salt := a.issueChallenge("login:admin", adminHash, loginChallengeLifetime)
 			renderStatus(w, "login", page{LoginError: result, LegacyPassword: legacyPassword(adminHash), AuthSalt: salt, AuthNonce: nonce}, status)
@@ -338,7 +363,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 			log.Printf("persist login state: %v", err)
 		}
 		a.saveMu.Unlock()
-		a.recordAudit("auth", "info", "管理员登录", "管理员", "", clientIP(r), "")
+		a.recordAudit("auth", "info", "登录后台", "管理员", "", clientIP(r), "登录管理后台成功")
 		setSession(w, id)
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -347,11 +372,16 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "表单已失效", http.StatusForbidden)
 		return
 	}
-	if r.PostForm.Get("action") == "password-change" {
+	switch r.PostForm.Get("action") {
+	case "password-change":
 		a.changePassword(w, r, id)
 		return
-	}
-	switch r.PostForm.Get("action") {
+	case "security-save":
+		a.saveSecuritySettings(w, r, id)
+		return
+	case "access-save":
+		a.saveAccessSettings(w, r, id)
+		return
 	case "update-check", "update-push-device", "update-push-all", "update-server":
 		a.handleUpdateAction(w, r, id)
 		return
@@ -412,7 +442,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		return
 	case "logout":
 		a.revokeSession(sessionID)
-		a.recordAudit("auth", "info", "管理员退出登录", "管理员", "", clientIP(r), "")
+		a.recordAudit("auth", "info", "退出登录", "管理员", "", clientIP(r), "退出管理后台会话")
 		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
@@ -430,7 +460,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		oldName := entry.Name
 		entry.Name = name
 		data.Devices[deviceID] = entry
-		auditEvent, auditLevel, auditTarget, auditDetail = "重命名设备", "info", name, oldName+" → "+name
+		auditEvent, auditLevel, auditTarget, auditDetail = "重命名设备", "info", name, "将设备「"+oldName+"」重命名为「"+name+"」"
 		location = "/#devices"
 	case "device-approve", "device-reject":
 		entry, exists := data.Devices[deviceID]
@@ -439,10 +469,10 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		entry.Review = ""
-		auditEvent, auditLevel, auditTarget = "批准设备", "info", entry.Name
+		auditEvent, auditLevel, auditTarget, auditDetail = "批准设备", "info", entry.Name, "批准设备「"+entry.Name+"」接入网关"
 		if r.PostForm.Get("action") == "device-reject" {
 			entry.Review = "rejected"
-			auditEvent, auditLevel = "拒绝设备", "warn"
+			auditEvent, auditLevel, auditDetail = "拒绝设备", "warn", "拒绝设备「"+entry.Name+"」的接入申请"
 		}
 		data.Devices[deviceID] = entry
 		location = "/#devices"
@@ -456,7 +486,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			entry.Paused = true
 			data.Devices[deviceID] = entry
 			pauseDevice = deviceID
-			auditEvent, auditLevel, auditTarget = "暂停设备穿透", "warn", entry.Name
+			auditEvent, auditLevel, auditTarget, auditDetail = "暂停穿透", "warn", entry.Name, "暂停设备「"+entry.Name+"」的全部穿透转发"
 		}
 		location = "/#devices"
 	case "device-resume":
@@ -468,7 +498,7 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		if entry.Paused {
 			entry.Paused = false
 			data.Devices[deviceID] = entry
-			auditEvent, auditLevel, auditTarget = "恢复设备穿透", "info", entry.Name
+			auditEvent, auditLevel, auditTarget, auditDetail = "恢复穿透", "info", entry.Name, "恢复设备「"+entry.Name+"」的穿透转发"
 		}
 		location = "/#devices"
 	case "device-delete":
@@ -480,11 +510,18 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		} else {
 			auditTarget = deviceID
 		}
-		auditEvent, auditLevel = "吊销设备", "warn"
+		removedRoutes := 0
 		for host, mapping := range data.Routes {
 			if mapping.Device == deviceID {
 				delete(data.Routes, host)
+				removedRoutes++
 			}
+		}
+		auditEvent, auditLevel = "吊销设备", "warn"
+		if removedRoutes > 0 {
+			auditDetail = "吊销设备「" + auditTarget + "」并移除 " + strconv.Itoa(removedRoutes) + " 条关联映射"
+		} else {
+			auditDetail = "吊销设备「" + auditTarget + "」"
 		}
 		revoke = deviceID
 		location = "/#devices"
@@ -494,18 +531,27 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			err = errors.New("仅可移除已拒绝或已吊销的设备")
 			break
 		}
-		auditEvent, auditLevel, auditTarget = "彻底移除设备", "warn", entry.Name
+		auditEvent, auditLevel, auditTarget, auditDetail = "移除设备", "warn", entry.Name, "彻底移除已吊销设备「"+entry.Name+"」"
 		delete(data.Devices, deviceID)
 		location = "/#devices"
 	case "build-delete":
 		jobID := r.PostForm.Get("build")
+		label := jobID
+		if job, ok := data.Builds[jobID]; ok {
+			label = buildLabel(job.Version, job.Target)
+		}
 		data.Builds = maps.Clone(data.Builds)
 		delete(data.Builds, jobID)
-		auditCat, auditEvent, auditLevel, auditTarget = "system", "移除构建记录", "info", jobID
+		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "system", "移除构建", "info", label, "移除打包记录「"+label+"」"
 		location = "/#packages"
 	case "route-save":
 		if !labelRE.MatchString(hostname) {
 			err = errors.New("请输入一个有效的子域名标签")
+			break
+		}
+		routeName := strings.TrimSpace(r.PostForm.Get("name"))
+		if utf8.RuneCountInString(routeName) > 64 || !utf8.ValidString(routeName) || strings.IndexFunc(routeName, unicode.IsControl) >= 0 {
+			err = errors.New("服务名称不能超过 64 个字符")
 			break
 		}
 		entry, exists := data.Devices[deviceID]
@@ -535,7 +581,9 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		var routeToken string
+		routeAction := "新建映射"
 		if prev, existed := data.Routes[fullHost]; existed {
+			routeAction = "更新映射"
 			if prev.Device != "" && prev.Device != deviceID {
 				notifyRoutes = append(notifyRoutes, prev.Device)
 			}
@@ -550,9 +598,13 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		if parsedTarget.Scheme == "tcp" && routeToken == "" {
 			routeToken = secret()
 		}
-		data.Routes[fullHost] = route{Device: deviceID, Target: target, Revision: secret(), Token: routeToken}
+		data.Routes[fullHost] = route{Name: routeName, Device: deviceID, Target: target, Revision: secret(), Token: routeToken}
 		notifyRoutes = append(notifyRoutes, deviceID)
-		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "保存域名映射", "info", fullHost, entry.Name+" → "+target
+		routeLabel := fullHost
+		if routeName != "" {
+			routeLabel = "「" + routeName + "」（" + fullHost + "）"
+		}
+		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "保存映射", "info", fullHost, routeAction+routeLabel+" → "+entry.Name+" "+target
 		location = "/#routes"
 	case "route-reset-token":
 		prev, existed := data.Routes[hostname]
@@ -564,16 +616,27 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		data.Routes[hostname] = prev
 		closeRouteHost = hostname
 		closeRouteDevice = prev.Device
-		auditCat, auditEvent, auditLevel, auditTarget = "route", "重置 TCP 令牌", "warn", hostname
+		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "重置令牌", "warn", hostname, "重置 TCP 映射 "+hostname+" 的访问令牌并断开现有连接"
 		location = "/#routes"
 	case "route-delete":
+		var prevTarget, prevDevName string
 		if prev, existed := data.Routes[hostname]; existed && prev.Device != "" {
 			notifyRoutes = append(notifyRoutes, prev.Device)
 			closeRouteHost = hostname
 			closeRouteDevice = prev.Device
+			prevTarget = prev.Target
+			prevDevName = data.Devices[prev.Device].Name
 		}
 		delete(data.Routes, hostname)
-		auditCat, auditEvent, auditLevel, auditTarget = "route", "删除域名映射", "warn", hostname
+		delDetail := "删除映射 " + hostname
+		if prevTarget != "" {
+			if prevDevName != "" {
+				delDetail += "（原指向 " + prevDevName + " " + prevTarget + "）"
+			} else {
+				delDetail += "（原指向 " + prevTarget + "）"
+			}
+		}
+		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "删除映射", "warn", hostname, delDetail
 		location = "/#routes"
 	default:
 		err = errors.New("未知操作")
@@ -714,6 +777,6 @@ func (a *app) savePipeline(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	a.build = nextBuild
 	a.mu.Unlock()
-	a.recordAudit("system", "info", "更新构建流水线", "管理员", config.Repo, clientIP(r), "分支 "+config.Ref)
+	a.recordAudit("system", "info", "配置流水线", "管理员", config.Repo, clientIP(r), "更新构建仓库为 "+config.Repo+"（分支 "+config.Ref+"）")
 	http.Redirect(w, r, "/#packages", http.StatusSeeOther)
 }

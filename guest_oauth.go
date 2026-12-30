@@ -206,7 +206,7 @@ func (a *app) oauthCallback(w http.ResponseWriter, r *http.Request, provider soc
 	if err != nil || identity.Subject == "" || len(identity.Subject) > 512 ||
 		!utf8.ValidString(identity.Subject) || strings.IndexFunc(identity.Subject, unicode.IsControl) >= 0 {
 		log.Printf("oauth %s callback failed: %v", provider.ID, err)
-		a.recordAudit("auth", "warn", "第三方登录校验失败", "访客", provider.Name, clientIP(r), flow.Host)
+		a.recordAudit("auth", "warn", "授权失败", "访客", flow.Host, clientIP(r), "通过 "+provider.Name+" 身份校验失败（目标 "+flow.Host+"）")
 		http.Error(w, "无法验证第三方身份，请重试或联系管理员", http.StatusBadGateway)
 		return
 	}
@@ -226,6 +226,10 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 	if displayHost == "" && isClientAuth {
 		displayHost = "客户端认证"
 	}
+	providerLabel := flow.Provider
+	if p, ok := findSocialProvider(flow.Provider); ok {
+		providerLabel = p.Name
+	}
 	a.mu.Lock()
 	if a.data.Social[flow.Provider] != flow.Config || (!isClientAuth && a.data.Routes[flow.Host].Revision != flow.Revision) {
 		a.mu.Unlock()
@@ -239,7 +243,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			message := "账号等待管理员审批"
 			if account.Status == "denied" {
 				message = "账号未获访问授权"
-				a.recordAudit("auth", "warn", "访客访问被拒", account.Name, displayHost, clientIP(r), account.Provider)
+				a.recordAudit("auth", "warn", "访问被拒", account.Name, displayHost, clientIP(r), providerLabel+" 账号未获访问授权，拒绝访问 "+displayHost)
 			}
 			render(w, "guest-status", page{SetupError: message, GuestReference: key[:12], Hostname: displayHost, GuestRetry: retryURL})
 			return
@@ -247,13 +251,13 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 		if isClientAuth {
 			grant := a.issueGrantWithActorLocked("grant:client", 60*time.Second, key, account.Name)
 			a.mu.Unlock()
-			a.recordAudit("auth", "info", "TCP 客户端第三方登录", account.Name, displayHost, clientIP(r), account.Provider)
+			a.recordAudit("auth", "info", "客户端登录", account.Name, displayHost, clientIP(r), "通过 "+providerLabel+" 登录 TCP 客户端（目标 "+displayHost+"）")
 			redirectClientAuth(w, r, a.admin, flow.ClientCallback, flow.ClientState, grant)
 			return
 		}
 		grant := a.issueGrantLocked("grant:"+flow.Revision, 45*time.Second, key)
 		a.mu.Unlock()
-		a.recordAudit("auth", "info", "第三方访客登录", account.Name, flow.Host, clientIP(r), account.Provider)
+		a.recordAudit("auth", "info", "第三方登录", account.Name, flow.Host, clientIP(r), "通过 "+providerLabel+" 登录并访问 "+flow.Host)
 		redirectGuest(w, r, flow.Host, flow.Next, grant)
 		return
 	}
@@ -295,7 +299,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			http.Error(w, "无法登记访客，请联系管理员", http.StatusInternalServerError)
 			return
 		}
-		a.recordAudit("auth", "info", "新访客等待审批", account.Name, displayHost, clientIP(r), account.Provider)
+		a.recordAudit("auth", "info", "访客登记", account.Name, displayHost, clientIP(r), "通过 "+providerLabel+" 首次登录（目标 "+displayHost+"），等待管理员审批")
 	}
 	a.saveMu.Unlock()
 
@@ -318,7 +322,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 	if isClientAuth {
 		grant := a.issueGrantWithActorLocked("grant:client", 60*time.Second, key, account.Name)
 		a.mu.Unlock()
-		a.recordAudit("auth", "info", "TCP 客户端第三方登录", account.Name, displayHost, clientIP(r), account.Provider)
+		a.recordAudit("auth", "info", "客户端登录", account.Name, displayHost, clientIP(r), "通过 "+providerLabel+" 登录 TCP 客户端（目标 "+displayHost+"）")
 		redirectClientAuth(w, r, a.admin, flow.ClientCallback, flow.ClientState, grant)
 		return
 	}
