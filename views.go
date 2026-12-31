@@ -690,7 +690,7 @@ const viewsHTML = `
             {{range .AuditLogs}}<div class="audit-row {{if eq .Level "error"}}is-error{{else if eq .Level "warn"}}is-warn{{end}}" data-audit-row data-audit-cat="{{.Category}}" data-audit-level="{{.Level}}" data-audit-search="{{.Event}} {{.Actor}} {{.Target}} {{.IP}} {{.Detail}} {{.CategoryLabel}}">
               <div><code class="mono" title="{{.TimeFull}}">{{.TimeShort}}</code></div>
               <div><span class="status {{if eq .Level "error"}}danger{{else if eq .Level "warn"}}pending{{else}}info{{end}}">{{.CategoryLabel}}</span></div>
-              <div class="audit-ip">{{if .IP}}<code class="mono">{{.IP}}</code>{{else}}<small class="mono">—</small>{{end}}</div>
+              <div class="audit-ip">{{if .IP}}<code class="mono" title="{{.IP}}">{{.IP}}</code>{{else}}<small class="mono">—</small>{{end}}</div>
               <div class="audit-actor" {{if .Actor}}title="{{.Actor}}"{{end}}>{{if .Actor}}{{.Actor}}{{else}}<small class="mono">—</small>{{end}}</div>
               <div class="audit-event"><b title="{{.Event}}">{{.Event}}</b></div>
               <div class="audit-detail">{{if .Detail}}<span>{{.Detail}}</span>{{else}}<small class="mono">—</small>{{end}}</div>

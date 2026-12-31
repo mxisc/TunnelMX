@@ -536,14 +536,15 @@ a.host-link:hover{color:var(--accent)}
 .audit-filter-select{flex:0 0 160px}
 .audit-filter-select select{height:34px;font-size:13px}
 .audit-table{flex:1;display:flex;flex-direction:column}
-.audit-head,.audit-row{display:grid;grid-template-columns:142px 86px 124px 76px 104px minmax(0,1fr);
+.audit-head,.audit-row{display:grid;grid-template-columns:142px 86px 196px 76px 104px minmax(0,1fr);
   align-items:center;gap:12px;padding:11px 20px;border-bottom:1px solid var(--border)}
 .audit-row > :first-child code{white-space:nowrap}
 .audit-head{background:var(--surface-2);font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding-top:10px;padding-bottom:10px}
 .audit-row{font-size:13px;transition:background .14s ease}
 .audit-row:hover{background:var(--surface-hover)}
 .audit-row[hidden]{display:none}
-.audit-ip{min-width:0;overflow-wrap:anywhere}
+.audit-ip{min-width:0}
+.audit-ip code{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .audit-actor{min-width:0;color:var(--ink-2);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .audit-event{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .audit-event b{font-weight:600;color:var(--ink)}
