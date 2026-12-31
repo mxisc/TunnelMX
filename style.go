@@ -554,6 +554,7 @@ a.host-link:hover{color:var(--accent)}
 /* ---------- modals ---------- */
 dialog.modal{margin:auto;padding:0;border:1px solid var(--border);border-radius:18px;background:var(--surface);
   color:var(--ink);width:min(460px,calc(100vw - 32px));box-shadow:var(--shadow-pop);overflow:hidden}
+dialog.modal:focus,dialog.modal:focus-visible{outline:none}
 dialog.modal.wide{width:min(540px,calc(100vw - 32px))}
 dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--border)}
@@ -603,7 +604,7 @@ input.file-input::file-selector-button:hover{background:var(--surface-hover);col
 /* ---------- alerts ---------- */
 .alert{display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border-radius:11px;background:var(--red-bg);
   border:1px solid var(--red-border);color:var(--red);font-size:13px;font-weight:500;line-height:1.5}
-.alert:focus{outline:none;box-shadow:none}
+.alert:focus,.alert:focus-visible{outline:none;box-shadow:none}
 .alert svg{width:16px;height:16px;flex:none;margin-top:2px}
 .alert.top{margin-top:16px}
 
