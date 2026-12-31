@@ -117,7 +117,7 @@ const passwordScript = `
             }
           }
 
-          if (window.tunnelMXSubmit) {
+          if (window.tunnelMXSubmit && form.enctype !== "multipart/form-data" && !form.hasAttribute("data-no-pjax")) {
             const data = new FormData(form, event.submitter);
             for (const [name, value] of submitted) data.set(name, value);
             try {

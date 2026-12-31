@@ -444,7 +444,9 @@ func (a *app) serveTCPProbe(w http.ResponseWriter, r *http.Request, hostname str
 		return
 	}
 	msg := "TCP 隧道就绪"
-	if dev.Paused {
+	if mapping.Paused {
+		msg = "该映射已暂停"
+	} else if dev.Paused {
 		msg = "目标设备穿透已暂停"
 	} else if !online {
 		msg = "目标设备当前离线"
@@ -459,11 +461,11 @@ func (a *app) serveTCPProbe(w http.ResponseWriter, r *http.Request, hostname str
 		Layer:             "l4",
 		Scheme:            "tcp",
 		IsTCP:             true,
-		CanConnect:        online && !dev.Paused,
+		CanConnect:        online && !dev.Paused && !mapping.Paused,
 		SuggestedPort:     suggestedLocalPort(target.Host),
 		DeviceName:        deviceName,
 		DeviceOnline:      online,
-		DevicePaused:      dev.Paused,
+		DevicePaused:      dev.Paused || mapping.Paused,
 		DeviceConnectedAt: deviceConnectedAt,
 		PanelURL:          panelURL,
 		Actor:             actor,
@@ -484,6 +486,7 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 	a.mu.RLock()
 	mapping, exists := a.data.Routes[hostname]
 	target := a.routeTargets[hostname]
+	routePaused := exists && mapping.Paused
 	paused := exists && a.data.Devices[mapping.Device].Paused
 	tunnel := a.tunnels[mapping.Device]
 	bfCfg := a.effectiveBruteForceSettings()
@@ -492,6 +495,11 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 
 	if !exists || target == nil || target.Scheme != "tcp" {
 		http.NotFound(w, r)
+		return
+	}
+	if routePaused {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "映射已暂停", http.StatusServiceUnavailable)
 		return
 	}
 	if paused {
@@ -515,7 +523,9 @@ func (a *app) serveTCPTunnel(w http.ResponseWriter, r *http.Request, hostname st
 	justBlocked := a.brute.finishAttempt(ip, "TCP 隧道鉴权", hostname, validToken, bfCfg, false)
 	if !validToken {
 		if justBlocked {
-			a.recordAudit("auth", "error", "触发封禁", "客户端", hostname, ip, fmt.Sprintf("连接 %s 鉴权连续失败 %d 次，已封禁 %d 分钟", hostname, bfCfg.MaxFailures, bfCfg.LockMinutes))
+			banMsg := fmt.Sprintf("连接 %s 鉴权连续失败 %d 次，已封禁 %d 分钟", hostname, bfCfg.MaxFailures, bfCfg.LockMinutes)
+			a.recordAudit("auth", "error", "触发封禁", "客户端", hostname, ip, banMsg)
+			a.notifyEvent("brute_ban", "TunnelMX 触发登录封禁", fmt.Sprintf("来源 %s（TCP 客户端）%s", ip, banMsg))
 			http.Error(w, "连接失败，请稍后再试", http.StatusTooManyRequests)
 			return
 		}

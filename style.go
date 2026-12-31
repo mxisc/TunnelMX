@@ -483,7 +483,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
   background:var(--surface);box-shadow:var(--shadow-sm);transition:border-color .14s ease,box-shadow .14s ease}
 .compound:hover{border-color:var(--muted)}
 .compound:focus-within{border-color:var(--accent);box-shadow:var(--ring)}
-.compound input{width:130px;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent}
+.compound input{flex:1 1 0;width:auto;min-width:0;border:0;border-radius:var(--radius-sm) 0 0 var(--radius-sm);box-shadow:none;background:transparent}
 .compound input:focus{box-shadow:none}
 .target-compound{overflow:hidden}
 .target-compound .scheme-select{flex:0 0 82px;background:var(--surface-2);border-right:1px solid var(--border);transition:background .14s ease}
@@ -492,7 +492,7 @@ input[type=checkbox],input[type=radio]{width:17px;height:17px;padding:0;margin:0
 .target-compound .scheme-select select:focus{box-shadow:none}
 .target-compound .scheme-select > svg{right:8px;width:13px;height:13px;color:var(--muted)}
 .target-compound input{height:38px;border-radius:0;padding:0 12px}
-.suffix{display:block;padding:0 11px;line-height:38px;border-left:1px solid var(--border);color:var(--muted);
+.suffix{flex:none;display:block;padding:0 11px;line-height:38px;border-left:1px solid var(--border);color:var(--muted);
   font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
 .note{margin-top:10px;font-size:12px;color:var(--muted);line-height:1.6}
 .note code{background:var(--surface-2);border:1px solid var(--border);padding:2px 6px;border-radius:6px;color:var(--ink-2);overflow-wrap:anywhere}
@@ -588,9 +588,14 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 .provider-fields .check{height:40px;align-items:center}
 .settings-form{display:flex;flex-direction:column}
 .subhead-hint{font-size:12px;font-weight:400;color:var(--muted)}
+.subhead-tools{display:flex;align-items:center;gap:8px}
 .save-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:15px 20px;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface-2)}
 .save-bar:last-child{border-bottom:0}
 .save-hint{font-size:12.5px;color:var(--muted)}
+.dev-sub{font-size:11.5px;line-height:1.35;color:var(--muted)}
+input.file-input{height:auto;padding:8px 10px;font-size:13px;cursor:pointer}
+input.file-input::file-selector-button{margin-right:10px;padding:5px 11px;border:1px solid var(--border-strong);border-radius:7px;background:var(--surface-2);color:var(--ink-2);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .14s ease,border-color .14s ease}
+input.file-input::file-selector-button:hover{background:var(--surface-hover);color:var(--ink)}
 .callback-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
 .callback-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
 .callback-row code{background:var(--surface);border:1px solid var(--border);padding:3px 8px;border-radius:7px;color:var(--ink-2);overflow-wrap:anywhere}
@@ -598,6 +603,7 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
 /* ---------- alerts ---------- */
 .alert{display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border-radius:11px;background:var(--red-bg);
   border:1px solid var(--red-border);color:var(--red);font-size:13px;font-weight:500;line-height:1.5}
+.alert:focus{outline:none;box-shadow:none}
 .alert svg{width:16px;height:16px;flex:none;margin-top:2px}
 .alert.top{margin-top:16px}
 
@@ -694,7 +700,6 @@ dialog.modal::backdrop{background:rgba(2,6,23,.58);backdrop-filter:blur(4px);-we
   .row-side > .status + .row-actions,
   .row-side > .status + form.row-actions{padding-left:0;border-left:0}
   .form-cols{grid-template-columns:1fr}
-  .compound input{width:96px}
   .edit-pop{width:min(310px,calc(100vw - 30px));right:0}
   .row-actions{flex:1;justify-content:flex-end}
   .page-actions{width:100%}

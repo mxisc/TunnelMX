@@ -79,6 +79,7 @@ func (a *app) enroll(w http.ResponseWriter, r *http.Request) {
 			a.saveMu.Unlock()
 			devName := strings.TrimSpace(request.Name)
 			a.recordAudit("device", "info", "申请接入", "设备", devName, clientIP(r), "设备「"+devName+"」（"+id+"）发起接入登记，等待审批")
+			a.notifyEvent("pending_review", "TunnelMX 新设备待审核", "设备「"+devName+"」（来源 "+clientIP(r)+"）申请接入网关，请前往后台审批")
 			w.Header().Set("Retry-After", "15")
 			w.WriteHeader(http.StatusAccepted)
 			return

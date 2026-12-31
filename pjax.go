@@ -393,6 +393,7 @@ const pjaxScript = `
     const target = formTarget(form, event.submitter);
     if (target && target !== "_self") return;
     if (formEnctype(form, event.submitter) === "multipart/form-data") return;
+    if (form.hasAttribute("data-no-pjax")) return;
     if (form.querySelector("[data-password-name]")) return;
     const actionURL = formActionURL(form, event.submitter);
     if (!actionURL || actionURL.origin !== location.origin) return;

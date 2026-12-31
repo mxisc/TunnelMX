@@ -176,19 +176,19 @@ func targetURL(raw string) (*url.URL, error) {
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https" && target.Scheme != "tcp") ||
 		target.User != nil || (target.Path != "" && target.Path != "/") ||
 		target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
-		return nil, errors.New("target must be http://, https://, or tcp:// with a private IP, e.g. http://192.168.1.10:5000 or tcp://192.168.1.10:3389")
+		return nil, errors.New("请输入有效的内网服务地址，例如 192.168.1.10:5000")
 	}
 	ip, err := netip.ParseAddr(target.Hostname())
 	if err != nil || ip.Zone() != "" || (!ip.Unmap().IsPrivate() && !ip.Unmap().IsLoopback()) {
-		return nil, errors.New("target must use a private or loopback IP address")
+		return nil, errors.New("内网服务地址必须使用内网或本机回环 IP（如 192.168.x.x、10.x.x.x、127.0.0.1）")
 	}
 	port := target.Port()
 	if target.Scheme == "tcp" && port == "" {
-		return nil, errors.New("tcp target requires an explicit port, e.g. tcp://192.168.1.10:3389")
+		return nil, errors.New("TCP 映射必须填写端口号，例如 192.168.1.10:3389")
 	}
 	if port != "" {
 		if _, err := netip.ParseAddrPort(net.JoinHostPort(ip.String(), port)); err != nil || port == "0" {
-			return nil, errors.New("invalid target port")
+			return nil, errors.New("内网服务端口号无效（需在 1–65535 之间）")
 		}
 	}
 	return target, nil

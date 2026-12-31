@@ -19,20 +19,23 @@ import (
 
 type deviceRow struct {
 	ID, Name, Review, Version, Platform, UpdateStatus string
+	PeerIP, Uptime, LastOffline                       string
+	ActiveConns                                       int
 	Online, Paused                                    bool
 	Routes                                            []routeRow
 }
 
 type routeRow struct {
 	Name, DisplayName, Hostname, Device, DeviceID, Target, Token string
-	Online, Paused, IsTCP                                        bool
+	Online, Paused, RoutePaused, DevicePaused, IsTCP             bool
 }
 
 type page struct {
-	PanelError, ErrorSection                           string
-	LegacyPassword, AdminLegacyPassword                bool
-	AuthSalt, AuthNonce, ViewerAuthNonce               string
-	AdminAuthSalt, AdminAuthNonce                      string
+	PanelError, ErrorSection                            string
+	LegacyPassword, AdminLegacyPassword                 bool
+	AuthSalt, AuthNonce, ViewerAuthNonce                string
+	RestoreAuthNonce                                    string
+	AdminAuthSalt, AdminAuthNonce                       string
 	LoginError, AdminLoginError                        string
 	AdminLoginOpen                                     bool
 	ClientCallback, ClientState                        string
@@ -50,9 +53,14 @@ type page struct {
 	UpdateInterval                                     int
 	UpdateChannel, UpdatePublicKey                     string
 	UpdateProxy, UpdateNotice, SecurityNotice, AccessNotice string
-	BruteEnabled, BruteProtectGuest                    bool
+	BruteEnabled, BruteProtectGuest                     bool
 	BruteMaxFailures, BruteWindowMins, BruteLockMinutes int
-	BlockedIPs                                         []bruteBlockedRow
+	BlockedIPs                                          []bruteBlockedRow
+	NotifyEnabled, NotifyDeviceOffline                  bool
+	NotifyPendingReview, NotifyBruteBan                 bool
+	NotifyChannel, NotifyURLMasked                      string
+	NotifyHasURL                                        bool
+	NotifyOfflineDelay                                  int
 	UpdateLatestVersion, UpdateLatestNotes             string
 	UpdateCheckedAt, UpdateLastError                   string
 	UpdatePlatforms                                    []string
@@ -97,31 +105,44 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
 		changeNonce, changeSalt := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
 		viewerNonce, _ := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
+		restoreNonce, _ := a.issueChallengeLocked("change:admin", adminHash, loginLifetime)
 		view := page{
 			PanelError: failure.message, ErrorSection: failure.section,
-			LegacyPassword:  legacyPassword(adminHash),
-			AuthSalt:        changeSalt,
-			AuthNonce:       changeNonce,
-			ViewerAuthNonce: viewerNonce,
-			CSRF:            digest(id),
-			Domain:          a.domain,
-			PasswordUpdated: r.URL.Query().Get("password"),
-			CurrentVersion:  appVersion,
-			CurrentPlatform: currentPlatformKey(),
-			UpdateNotice:    r.URL.Query().Get("update"),
-			SecurityNotice:  r.URL.Query().Get("sec"),
-			AccessNotice:    r.URL.Query().Get("access"),
+			LegacyPassword:   legacyPassword(adminHash),
+			AuthSalt:         changeSalt,
+			AuthNonce:        changeNonce,
+			ViewerAuthNonce:  viewerNonce,
+			RestoreAuthNonce: restoreNonce,
+			CSRF:             digest(id),
+			Domain:           a.domain,
+			PasswordUpdated:  r.URL.Query().Get("password"),
+			CurrentVersion:   appVersion,
+			CurrentPlatform:  currentPlatformKey(),
+			UpdateNotice:     r.URL.Query().Get("update"),
+			SecurityNotice:   r.URL.Query().Get("sec"),
+			AccessNotice:     r.URL.Query().Get("access"),
 		}
+		now := time.Now()
 		for key, value := range a.data.Devices {
 			tunnel := a.tunnels[key]
 			online := tunnel != nil && tunnel.session != nil && !tunnel.session.IsClosed()
-			var ver, plat, upStatus string
+			var ver, plat, upStatus, peerIP, uptime, lastOffline string
+			var activeConns int
 			if online {
 				ver, plat, upStatus = tunnel.version, tunnel.platform, tunnel.lastUpdateNotice
+				peerIP = tunnel.peerIP
+				activeConns = tunnel.activeConnCount()
+				if !tunnel.connectedAt.IsZero() {
+					uptime = formatCompactDuration(now.Sub(tunnel.connectedAt))
+				}
+			} else if lastSeen, ok := a.deviceLastSeen[key]; ok && !lastSeen.IsZero() {
+				lastOffline = formatLastOffline(now, lastSeen)
 			}
 			view.Devices = append(view.Devices, deviceRow{
 				ID: key, Name: value.Name, Review: value.Review,
 				Version: ver, Platform: plat, UpdateStatus: upStatus,
+				PeerIP: peerIP, Uptime: uptime, LastOffline: lastOffline,
+				ActiveConns: activeConns,
 				Online: online, Paused: value.Paused,
 			})
 			if online {
@@ -157,16 +178,18 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 				displayName, _, _ = strings.Cut(key, ".")
 			}
 			view.Routes = append(view.Routes, routeRow{
-				Name:        value.Name,
-				DisplayName: displayName,
-				Hostname:    key,
-				Device:      dev.Name,
-				DeviceID:    value.Device,
-				Target:      value.Target,
-				Token:       value.Token,
-				Online:      online,
-				Paused:      dev.Paused,
-				IsTCP:       isTCP,
+				Name:         value.Name,
+				DisplayName:  displayName,
+				Hostname:     key,
+				Device:       dev.Name,
+				DeviceID:     value.Device,
+				Target:       value.Target,
+				Token:        value.Token,
+				Online:       online,
+				Paused:       value.Paused || dev.Paused,
+				RoutePaused:  value.Paused,
+				DevicePaused: dev.Paused,
+				IsTCP:        isTCP,
 			})
 		}
 		view.GuestPassword = !a.data.DisableGuestPassword
@@ -192,6 +215,7 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		uCfg := a.effectiveUpdateSettings()
 		uCache := a.updateState
 		bfCfg := a.effectiveBruteForceSettings()
+		nCfg := a.effectiveNotifySettings()
 		a.mu.Unlock()
 		view.BruteEnabled = bfCfg.Enabled
 		view.BruteProtectGuest = bfCfg.ProtectGuest
@@ -199,6 +223,14 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		view.BruteWindowMins = bfCfg.WindowMins
 		view.BruteLockMinutes = bfCfg.LockMinutes
 		view.BlockedIPs = a.brute.snapshotBlocked()
+		view.NotifyEnabled = nCfg.Enabled
+		view.NotifyChannel = nCfg.Channel
+		view.NotifyHasURL = nCfg.URL != ""
+		view.NotifyURLMasked = maskNotifyURL(nCfg.URL)
+		view.NotifyDeviceOffline = nCfg.OnDeviceOffline
+		view.NotifyOfflineDelay = nCfg.OfflineDelayMins
+		view.NotifyPendingReview = nCfg.OnPendingReview
+		view.NotifyBruteBan = nCfg.OnBruteBan
 		view.UpdateEnabled = uCfg.Enabled
 		view.AuditLogs = a.audit.snapshotRows()
 		view.UpdateAutoCheck = uCfg.AutoCheck
@@ -381,6 +413,12 @@ func (a *app) panel(w http.ResponseWriter, r *http.Request) {
 		return
 	case "access-save":
 		a.saveAccessSettings(w, r, id)
+		return
+	case "notify-test":
+		a.testNotifySettings(w, r)
+		return
+	case "state-export":
+		a.exportStateHTTP(w, r)
 		return
 	case "update-check", "update-push-device", "update-push-all", "update-server":
 		a.handleUpdateAction(w, r, id)
@@ -581,9 +619,11 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 			break
 		}
 		var routeToken string
+		var routePaused bool
 		routeAction := "新建映射"
 		if prev, existed := data.Routes[fullHost]; existed {
 			routeAction = "更新映射"
+			routePaused = prev.Paused
 			if prev.Device != "" && prev.Device != deviceID {
 				notifyRoutes = append(notifyRoutes, prev.Device)
 			}
@@ -598,13 +638,41 @@ func (a *app) mutate(w http.ResponseWriter, r *http.Request, sessionID string) {
 		if parsedTarget.Scheme == "tcp" && routeToken == "" {
 			routeToken = secret()
 		}
-		data.Routes[fullHost] = route{Name: routeName, Device: deviceID, Target: target, Revision: secret(), Token: routeToken}
+		data.Routes[fullHost] = route{Name: routeName, Device: deviceID, Target: target, Revision: secret(), Token: routeToken, Paused: routePaused}
 		notifyRoutes = append(notifyRoutes, deviceID)
 		routeLabel := fullHost
 		if routeName != "" {
 			routeLabel = "「" + routeName + "」（" + fullHost + "）"
 		}
 		auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "保存映射", "info", fullHost, routeAction+routeLabel+" → "+entry.Name+" "+target
+		location = "/#routes"
+	case "route-pause":
+		prev, existed := data.Routes[hostname]
+		if !existed {
+			err = errors.New("映射不存在")
+			break
+		}
+		if !prev.Paused {
+			prev.Paused = true
+			data.Routes[hostname] = prev
+			closeRouteHost = hostname
+			closeRouteDevice = prev.Device
+			notifyRoutes = append(notifyRoutes, prev.Device)
+			auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "暂停映射", "warn", hostname, "暂停映射 "+hostname+" 的转发访问"
+		}
+		location = "/#routes"
+	case "route-resume":
+		prev, existed := data.Routes[hostname]
+		if !existed {
+			err = errors.New("映射不存在")
+			break
+		}
+		if prev.Paused {
+			prev.Paused = false
+			data.Routes[hostname] = prev
+			notifyRoutes = append(notifyRoutes, prev.Device)
+			auditCat, auditEvent, auditLevel, auditTarget, auditDetail = "route", "恢复映射", "info", hostname, "恢复映射 "+hostname+" 的转发访问"
+		}
 		location = "/#routes"
 	case "route-reset-token":
 		prev, existed := data.Routes[hostname]
@@ -691,6 +759,39 @@ func initial(value string) string {
 		return string(r)
 	}
 	return "?"
+}
+
+func formatCompactDuration(d time.Duration) string {
+	if d < time.Minute {
+		return "< 1分钟"
+	}
+	totalMins := int(d / time.Minute)
+	days := totalMins / (24 * 60)
+	hours := (totalMins % (24 * 60)) / 60
+	mins := totalMins % 60
+	switch {
+	case days > 0 && hours > 0:
+		return strconv.Itoa(days) + "天 " + strconv.Itoa(hours) + "小时"
+	case days > 0:
+		return strconv.Itoa(days) + "天"
+	case hours > 0 && mins > 0:
+		return strconv.Itoa(hours) + "小时 " + strconv.Itoa(mins) + "分"
+	case hours > 0:
+		return strconv.Itoa(hours) + "小时"
+	default:
+		return strconv.Itoa(mins) + "分钟"
+	}
+}
+
+func formatLastOffline(now, lastSeen time.Time) string {
+	diff := now.Sub(lastSeen)
+	if diff < time.Minute {
+		return "刚刚离线"
+	}
+	if diff < 24*time.Hour {
+		return "离线于 " + lastSeen.Local().Format("15:04")
+	}
+	return "离线于 " + lastSeen.Local().Format("01-02 15:04")
 }
 
 var views = template.Must(template.New("pages").Funcs(template.FuncMap{

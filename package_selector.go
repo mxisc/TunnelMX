@@ -326,9 +326,6 @@ const packageSelectorScript = pjaxScript + `
           if (dlg?.close) dlg.close();
           return;
         }
-        if (event.target instanceof HTMLDialogElement) {
-          event.target.close();
-        }
       }, { signal });
     })();
 

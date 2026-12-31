@@ -491,6 +491,43 @@ func (c *clientUI) probeHost(ctx context.Context, rawHost string) (tcpProbeRespo
 	return probe, "", nil
 }
 
+func listenLocalTunnelPort(requestedPort, suggestedPort int) (net.Listener, int, error) {
+	if requestedPort < 0 || requestedPort > 65535 {
+		return nil, 0, errors.New("本地监听端口必须在 1–65535 之间")
+	}
+	if requestedPort > 0 {
+		addr := fmt.Sprintf("127.0.0.1:%d", requestedPort)
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return nil, 0, fmt.Errorf("本地端口 %s 已被占用，请更换端口或留空自动分配", addr)
+		}
+		return ln, requestedPort, nil
+	}
+	base := suggestedPort
+	if base < 1 || base > 65535 {
+		base = 13389
+	}
+	for offset := 0; offset <= 20; offset++ {
+		port := base + offset
+		if port > 65535 {
+			break
+		}
+		if ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port)); err == nil {
+			return ln, port, nil
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, 0, fmt.Errorf("无法分配本地空闲端口：%v", err)
+	}
+	tcpAddr, _ := ln.Addr().(*net.TCPAddr)
+	actualPort := 0
+	if tcpAddr != nil {
+		actualPort = tcpAddr.Port
+	}
+	return ln, actualPort, nil
+}
+
 func (c *clientUI) connectTunnel(ctx context.Context, rawHost string, requestedPort int) (tcpProbeResponse, string, error) {
 	host, err := normalizeClientHost(rawHost)
 	if err != nil {
@@ -519,22 +556,10 @@ func (c *clientUI) connectTunnel(ctx context.Context, rawHost string, requestedP
 		return probe, "", errors.New(msg)
 	}
 
-	var prevToStop []*activeClientTunnel
 	c.mu.Lock()
 	if existing, ok := c.active[host]; ok {
 		c.mu.Unlock()
 		return probe, "", fmt.Errorf("隧道已在 %s 运行中", existing.listenAddr)
-	}
-	localPort := requestedPort
-	if localPort <= 0 {
-		localPort = probe.SuggestedPort
-	}
-	if localPort <= 0 {
-		localPort = 13389
-	}
-	if localPort < 1 || localPort > 65535 {
-		c.mu.Unlock()
-		return probe, "", errors.New("本地监听端口必须在 1–65535 之间")
 	}
 	panelURL := probe.PanelURL
 	sess, ok := c.sessions[panelURL]
@@ -544,21 +569,11 @@ func (c *clientUI) connectTunnel(ctx context.Context, rawHost string, requestedP
 		return tcpProbeResponse{AuthRequired: true, Hostname: host, PanelURL: panelURL}, authStartURL, errors.New("请先完成面板认证")
 	}
 	token := sess.Token
-	for otherHost, other := range c.active {
-		prevToStop = append(prevToStop, other)
-		delete(c.active, otherHost)
-	}
 	c.mu.Unlock()
 
-	for _, prev := range prevToStop {
-		prev.cancel()
-		_ = prev.listener.Close()
-	}
-
-	listenAddr := fmt.Sprintf("127.0.0.1:%d", localPort)
-	listener, err := net.Listen("tcp", listenAddr)
+	listener, localPort, err := listenLocalTunnelPort(requestedPort, probe.SuggestedPort)
 	if err != nil {
-		return probe, "", fmt.Errorf("无法监听本地端口 %s：%v", listenAddr, err)
+		return probe, "", err
 	}
 
 	tunnelCtx, cancel := context.WithCancel(c.baseCtx)
@@ -1344,6 +1359,9 @@ var clientUITemplate = template.Must(template.New("client-ui").Parse(`<!doctype 
     user-select:none;
   }
   .c-port-compound input{
+    flex:1 1 0;
+    width:auto;
+    min-width:0;
     height:40px;
     border:0;
     border-radius:0;
@@ -1444,6 +1462,70 @@ var clientUITemplate = template.Must(template.New("client-ui").Parse(`<!doctype 
   }
   .c-foot-logout:hover{text-decoration:underline;text-underline-offset:3px}
 
+  .c-active-sec{
+    margin-top:16px;
+    padding-top:14px;
+    border-top:1px solid var(--border);
+    display:grid;
+    gap:8px;
+  }
+  .c-active-head{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    font-size:12px;
+    font-weight:600;
+    color:var(--muted);
+  }
+  .c-active-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:9px 11px;
+    border-radius:10px;
+    border:1px solid var(--border);
+    background:var(--surface-2);
+  }
+  .c-active-row.is-current{
+    border-color:var(--accent);
+    background:var(--accent-soft);
+  }
+  .c-active-main{
+    display:grid;
+    gap:2px;
+    min-width:0;
+    cursor:pointer;
+  }
+  .c-active-host{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    font-family:var(--mono);
+    font-size:12.5px;
+    font-weight:600;
+    color:var(--ink);
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+  }
+  .c-active-dot{width:6px;height:6px;border-radius:50%;background:var(--green-dot);flex:none}
+  .c-active-row.is-degraded .c-active-dot{background:var(--amber)}
+  .c-active-sub{
+    font-family:var(--mono);
+    font-size:11.5px;
+    color:var(--muted);
+    font-variant-numeric:tabular-nums;
+  }
+  .c-active-acts{display:flex;align-items:center;gap:6px;flex:none}
+  .c-mini-btn{
+    height:26px;padding:0 9px;border-radius:7px;border:1px solid var(--border-strong);
+    background:var(--surface);color:var(--ink-2);font-size:11.5px;font-weight:600;cursor:pointer;
+  }
+  .c-mini-btn:hover{background:var(--surface-hover);color:var(--ink)}
+  .c-mini-btn.danger{color:var(--red);border-color:var(--red-border)}
+  .c-mini-btn.danger:hover{background:var(--red-bg)}
+
   *{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
   *::-webkit-scrollbar{width:6px;height:6px}
   *::-webkit-scrollbar-track{background:transparent}
@@ -1460,6 +1542,7 @@ var clientUITemplate = template.Must(template.New("client-ui").Parse(`<!doctype 
   <div class="c-head-row">
     <h1 class="guest-host" id="card-title">连接内网隧道</h1>
     <button type="button" class="c-reprobe" id="reprobe-btn" hidden>重新检测</button>
+    <button type="button" class="c-reprobe" id="add-conn-btn" hidden>+ 连接其他</button>
   </div>
 
   <form class="form-list" id="portal-form">
@@ -1469,10 +1552,10 @@ var clientUITemplate = template.Must(template.New("client-ui").Parse(`<!doctype 
     </label>
 
     <label class="field" id="port-field" hidden>
-      <span class="label">本机监听端口</span>
+      <span class="label">本机监听端口（留空自动分配）</span>
       <span class="c-port-compound">
         <span class="c-port-prefix">127.0.0.1:</span>
-        <input id="local-port" type="number" min="1" max="65535" inputmode="numeric">
+        <input id="local-port" type="number" min="1" max="65535" inputmode="numeric" placeholder="自动">
       </span>
     </label>
 
@@ -1484,6 +1567,7 @@ var clientUITemplate = template.Must(template.New("client-ui").Parse(`<!doctype 
     </div>
   </form>
 
+  <div class="c-active-sec" id="active-list" hidden></div>
   <div class="c-foot-sess" id="sessions-foot" hidden></div>
 </div>
 
@@ -1507,12 +1591,14 @@ const clientUIScript = `
   const form = document.getElementById("portal-form");
   const cardTitle = document.getElementById("card-title");
   const reprobeBtn = document.getElementById("reprobe-btn");
+  const addConnBtn = document.getElementById("add-conn-btn");
   const hostInput = document.getElementById("probe-host");
   const portField = document.getElementById("port-field");
   const portInput = document.getElementById("local-port");
   const liveCard = document.getElementById("live-card");
   const noticeBox = document.getElementById("notice-box");
   const actionSlot = document.getElementById("action-slot");
+  const activeList = document.getElementById("active-list");
   const sessionsFoot = document.getElementById("sessions-foot");
 
   let appState = null;
@@ -1544,12 +1630,13 @@ const clientUIScript = `
   }
 
   function updateLiveDuration() {
-    const durEl = liveCard.querySelector("[data-connected-at]");
-    if (!durEl) return;
-    const ts = Number(durEl.dataset.connectedAt || "0");
-    const rc = Number(durEl.dataset.reconnectCount || "0");
-    const base = "已连接 " + formatDuration(ts);
-    durEl.textContent = rc > 0 ? base + " · 已重连 " + rc + " 次" : base;
+    for (const durEl of document.querySelectorAll("[data-connected-at]")) {
+      const ts = Number(durEl.dataset.connectedAt || "0");
+      const rc = Number(durEl.dataset.reconnectCount || "0");
+      const prefix = durEl.dataset.prefix || "";
+      const base = prefix + (prefix ? " · " : "已连接 ") + formatDuration(ts);
+      durEl.textContent = rc > 0 ? base + " · 已重连 " + rc + " 次" : base;
+    }
   }
 
   function normHost(raw) {
@@ -1631,20 +1718,93 @@ const clientUIScript = `
     );
   }
 
+  function renderActiveList(currentHost) {
+    const entries = (appState?.entries || []).filter(e => e.connected);
+    const showList = entries.length > 1 || (entries.length === 1 && entries[0].hostname !== currentHost);
+    activeList.hidden = !showList;
+    activeList.replaceChildren();
+    if (!showList) return;
+    activeList.append(el("div", { className: "c-active-head" },
+      el("span", { textContent: "当前活跃连接（" + entries.length + "）" })
+    ));
+    for (const item of entries) {
+      const addr = item.listen_addr || ("127.0.0.1:" + item.local_port);
+      const isCurrent = item.hostname === currentHost;
+      const isCopied = copiedAddr === addr && Date.now() < copiedUntil;
+      const subProps = {
+        className: "c-active-sub",
+        textContent: item.degraded
+          ? (addr + " · 重连中")
+          : (addr + " · " + formatDuration(item.connected_at)),
+      };
+      if (!item.degraded && item.connected_at) {
+        subProps["data-connected-at"] = String(item.connected_at);
+        subProps["data-reconnect-count"] = String(item.reconnect_count || 0);
+        subProps["data-prefix"] = addr;
+      }
+      activeList.append(el("div", { className: "c-active-row" + (isCurrent ? " is-current" : "") + (item.degraded ? " is-degraded" : "") },
+        el("div", {
+          className: "c-active-main",
+          onClick: () => {
+            hostInput.value = item.hostname;
+            customError = "";
+            currentAuthURL = "";
+            render();
+          },
+        },
+          el("div", { className: "c-active-host" },
+            el("span", { className: "c-active-dot" }),
+            el("span", { textContent: item.hostname })
+          ),
+          el("div", subProps)
+        ),
+        el("div", { className: "c-active-acts" },
+          el("button", {
+            type: "button",
+            className: "c-mini-btn",
+            textContent: isCopied ? "已复制" : "复制",
+            onClick: async e => {
+              const btn = e.currentTarget;
+              try {
+                await navigator.clipboard.writeText(addr);
+                copiedAddr = addr;
+                copiedUntil = Date.now() + 1200;
+                btn.textContent = "已复制";
+                setTimeout(() => { if (Date.now() >= copiedUntil) btn.textContent = "复制"; }, 1250);
+              } catch {
+                window.prompt("本机连接地址", addr);
+              }
+            },
+          }),
+          el("button", {
+            type: "button",
+            className: "c-mini-btn danger",
+            disabled: busy,
+            textContent: "断开",
+            onClick: () => doDisconnect(item.hostname),
+          })
+        )
+      ));
+    }
+  }
+
   function render() {
     renderSessions();
 
     const host = normHost(hostInput.value);
     const entry = findEntry(host);
     const probe = currentProbe && currentProbe.hostname === host ? currentProbe : null;
+    renderActiveList(host);
 
     reprobeBtn.hidden = true;
+    addConnBtn.hidden = true;
     portField.hidden = true;
     liveCard.hidden = true;
     noticeBox.hidden = true;
     actionSlot.replaceChildren();
 
     if (entry?.connected) {
+      addConnBtn.hidden = false;
       const addr = entry.listen_addr || ("127.0.0.1:" + entry.local_port);
       cardTitle.textContent = entry.hostname;
       liveCard.hidden = false;
@@ -1721,8 +1881,10 @@ const clientUIScript = `
     if (probe && probe.is_tcp) {
       reprobeBtn.hidden = false;
       portField.hidden = false;
-      if (!portInput.value || portInput.dataset.forHost !== host) {
-        portInput.value = String(entry?.local_port || probe.suggested_port || 13389);
+      const suggested = probe.suggested_port || 13389;
+      portInput.placeholder = "留空自动（建议 " + suggested + "）";
+      if (portInput.dataset.forHost !== host) {
+        portInput.value = "";
         portInput.dataset.forHost = host;
       }
       cardTitle.textContent = host;
@@ -1733,7 +1895,7 @@ const clientUIScript = `
         className: "btn primary block",
         disabled: busy || !probe.can_connect,
         textContent: busy ? "正在连接..." : "建立连接",
-        onClick: () => doConnect(host, parseInt(portInput.value, 10) || entry?.local_port || probe.suggested_port || 13389),
+        onClick: () => doConnect(host, parseInt(portInput.value, 10) || 0),
       }));
       schedulePoll();
       return;
@@ -1840,7 +2002,7 @@ const clientUIScript = `
       return;
     }
     if (currentProbe?.hostname === host && currentProbe.is_tcp && currentProbe.can_connect) {
-      doConnect(host, parseInt(portInput.value, 10) || entry?.local_port || currentProbe.suggested_port || 13389);
+      doConnect(host, parseInt(portInput.value, 10) || 0);
       return;
     }
     doProbe(host);
@@ -1857,6 +2019,16 @@ const clientUIScript = `
   });
 
   reprobeBtn.addEventListener("click", () => doProbe(hostInput.value));
+  addConnBtn.addEventListener("click", () => {
+    hostInput.value = "";
+    portInput.value = "";
+    portInput.dataset.forHost = "";
+    currentProbe = null;
+    currentAuthURL = "";
+    customError = "";
+    render();
+    hostInput.focus();
+  });
 
   document.addEventListener("visibilitychange", async () => {
     if (!document.hidden) {

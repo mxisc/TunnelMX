@@ -31,6 +31,7 @@ type route struct {
 	Target   string
 	Revision string
 	Token    string `json:",omitempty"`
+	Paused   bool   `json:",omitempty"`
 }
 
 type state struct {
@@ -40,6 +41,7 @@ type state struct {
 	Pipeline             *pipelineSettings       `json:",omitempty"`
 	Update               *updateSettings         `json:",omitempty"`
 	BruteForce           *bruteForceSettings     `json:",omitempty"`
+	Notify               *notifySettings         `json:",omitempty"`
 	Admin                string
 	Domain               string
 	AdminHash            string
@@ -73,11 +75,22 @@ type deviceTunnel struct {
 	proxy            *httputil.ReverseProxy
 	version          string
 	platform         string
+	peerIP           string
 	localTLS         bool
 	connectedAt      time.Time
 	lastUpdateNotice string
 	connMu           sync.Mutex
 	activeConns      map[net.Conn]activeStreamMeta
+}
+
+func (t *deviceTunnel) activeConnCount() int {
+	if t == nil {
+		return 0
+	}
+	t.connMu.Lock()
+	n := len(t.activeConns)
+	t.connMu.Unlock()
+	return n
 }
 
 type trackedConn struct {
@@ -174,6 +187,7 @@ func (t *deviceTunnel) close() {
 type app struct {
 	oauthClient    *http.Client
 	updateClient   *http.Client
+	notifyClient   *http.Client
 	socialFlows    map[string]socialFlow
 	build          *buildService
 	audit          *auditStore
@@ -189,6 +203,8 @@ type app struct {
 	admin          string
 	domain         string
 	tunnels        map[string]*deviceTunnel
+	deviceLastSeen map[string]time.Time
+	offlineTimers  map[string]*time.Timer
 	tickets        map[string]ticket
 	authChallenges map[string]authChallenge
 	loginSlots     chan struct{}
@@ -225,6 +241,7 @@ func newApp(path string, data state) *app {
 		socialFlows:    make(map[string]socialFlow),
 		oauthClient:    &http.Client{Timeout: 12 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		updateClient:   newUpdateHTTPClient(),
+		notifyClient:   &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		build:          configuredBuildService(data.Pipeline),
 		audit:          newAuditStore(path),
 		brute:          newBruteGuard(),
@@ -234,6 +251,8 @@ func newApp(path string, data state) *app {
 		admin:          data.Admin,
 		domain:         data.Domain,
 		tunnels:        make(map[string]*deviceTunnel),
+		deviceLastSeen: make(map[string]time.Time),
+		offlineTimers:  make(map[string]*time.Timer),
 		tickets:        tickets,
 		authChallenges: make(map[string]authChallenge),
 		loginSlots:     make(chan struct{}, 4),
@@ -503,6 +522,10 @@ func (a *app) closeTunnels() {
 	a.closing = true
 	tunnels := a.tunnels
 	a.tunnels = make(map[string]*deviceTunnel)
+	for id, timer := range a.offlineTimers {
+		timer.Stop()
+		delete(a.offlineTimers, id)
+	}
 	a.mu.Unlock()
 	for _, tunnel := range tunnels {
 		tunnel.close()

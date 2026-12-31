@@ -105,7 +105,7 @@ func panelErrorSection(r *http.Request) string {
 		return "routes"
 	case action == "access-save", strings.HasPrefix(action, "guest-"):
 		return "access"
-	case action == "security-save", strings.HasPrefix(action, "bruteforce-"):
+	case action == "security-save", action == "notify-test", action == "state-export", r.URL.Path == internal+"restore", strings.HasPrefix(action, "bruteforce-"):
 		return "security"
 	case action == "password-change":
 		if r.PostForm.Get("password_type") == "viewer" {

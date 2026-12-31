@@ -26,6 +26,8 @@ const viewsHTML = `
 {{define "i-refresh"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5V9H15"/></svg>{{end}}
 {{define "i-plus"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>{{end}}
 {{define "i-download"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 15.5v3.5a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8v-3.5"/><path d="m7.5 10.5 4.5 4.5 4.5-4.5"/><path d="M12 15V3"/></svg>{{end}}
+{{define "i-upload"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 15.5v3.5a1.8 1.8 0 0 1-1.8 1.8H5.3a1.8 1.8 0 0 1-1.8-1.8v-3.5"/><path d="m16.5 8.5-4.5-4.5-4.5 4.5"/><path d="M12 4v12"/></svg>{{end}}
+{{define "i-bell"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a5.5 5.5 0 1 1 11 0c0 4.5 2 6 2 6H4.5s2-1.5 2-6Z"/><path d="M10 19.5a2 2 0 0 0 4 0"/></svg>{{end}}
 {{define "i-external"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10.5 13.5 21 3"/><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"/></svg>{{end}}
 {{define "i-trash"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4.2A1.2 1.2 0 0 1 9.2 3h5.6A1.2 1.2 0 0 1 16 4.2V6"/><path d="m18.5 6-.9 13.1A2 2 0 0 1 15.6 21H8.4a2 2 0 0 1-2-1.9L5.5 6"/><path d="M10 10.5v6M14 10.5v6"/></svg>{{end}}
 {{define "i-pencil"}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20.5h9"/><path d="M16.7 3.3a2.4 2.4 0 0 1 3.4 3.4L7.5 19.3 3 20.5l1.2-4.5Z"/></svg>{{end}}
@@ -302,12 +304,13 @@ const viewsHTML = `
                 </tr>
               </thead>
               <tbody>
-              {{range .Devices}}{{if ne .Review "rejected"}}<tr class="{{if eq .Review "pending"}}is-pending{{else if .Paused}}is-paused{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Paused}}paused{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}}">
+              {{range .Devices}}{{if ne .Review "rejected"}}<tr class="{{if eq .Review "pending"}}is-pending{{else if .Paused}}is-paused{{end}}" data-device-row data-device-state="{{if eq .Review "pending"}}pending{{else if .Paused}}paused{{else if .Online}}online{{else}}offline{{end}}" data-device-search="{{.Name}} {{.ID}} {{.Version}} {{.Platform}} {{.PeerIP}}">
                 <td class="col-name">
                   <div class="name-cell">
                     <span class="avatar {{if eq .Review "pending"}}amber{{else if .Paused}}amber{{else if .Online}}green{{end}}">{{initial .Name}}</span>
                     <div class="host-stack">
                       <b>{{.Name}}</b>
+                      {{if .Online}}<small class="mono dev-sub">{{if .PeerIP}}{{.PeerIP}}{{end}}{{if .Uptime}}{{if .PeerIP}} · {{end}}在线 {{.Uptime}}{{end}}{{if gt .ActiveConns 0}} · {{.ActiveConns}} 活跃连接{{end}}</small>{{else if .LastOffline}}<small class="mono dev-sub">{{.LastOffline}}</small>{{end}}
                       {{if .UpdateStatus}}<span class="tag">{{.UpdateStatus}}</span>{{end}}
                     </div>
                   </div>
@@ -420,11 +423,20 @@ const viewsHTML = `
                 </td>
                 <td class="col-dev"><b>{{.Device}}</b></td>
                 <td class="col-state">
-                  {{if .Paused}}<span class="status pending">已暂停</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
+                  {{if .RoutePaused}}<span class="status pending" title="该映射已暂停">已暂停</span>{{else if .DevicePaused}}<span class="status pending" title="所属设备穿透已暂停">设备已暂停</span>{{else if .Online}}<span class="status online">在线</span>{{else}}<span class="status">离线</span>{{end}}
                 </td>
                 <td class="col-act">
                   <div class="cell-actions">
-                    {{if .IsTCP}}<button type="button" class="btn secondary sm row-act-btn" data-tcp-host="{{.Hostname}}" data-tcp-target="{{.Target}}" data-tcp-token="{{.Token}}">连接</button>{{else}}<a class="btn secondary sm row-act-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener">打开</a>{{end}}
+                    {{if .Paused}}
+                      <button type="button" class="btn secondary sm row-act-btn" disabled title="{{if .RoutePaused}}该映射已暂停{{else}}所属设备已暂停{{end}}">{{if .IsTCP}}连接{{else}}打开{{end}}</button>
+                    {{else if .IsTCP}}
+                      <button type="button" class="btn secondary sm row-act-btn" data-tcp-host="{{.Hostname}}" data-tcp-target="{{.Target}}" data-tcp-token="{{.Token}}">连接</button>
+                    {{else}}
+                      <a class="btn secondary sm row-act-btn" href="https://{{.Hostname}}" target="_blank" rel="noopener">打开</a>
+                    {{end}}
+                    <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}">
+                      {{if .RoutePaused}}<button class="btn primary sm row-act-btn" name="action" value="route-resume">恢复</button>{{else}}<button class="btn warn sm row-act-btn" name="action" value="route-pause">暂停</button>{{end}}
+                    </form>
                     <button type="button" class="icon-btn" data-edit-route-host="{{.Hostname}}" data-edit-route-name="{{.Name}}" data-edit-route-device="{{.DeviceID}}" data-edit-route-target="{{.Target}}" aria-label="编辑映射 {{.Hostname}}" title="编辑映射">{{template "i-pencil"}}</button>
                     <form method="post" action="/"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Hostname}}"><button class="icon-btn danger" name="action" value="route-delete" aria-label="删除映射 {{.Hostname}}" title="删除映射">{{template "i-trash"}}</button></form>
                   </div>
@@ -480,7 +492,7 @@ const viewsHTML = `
               {{if not .GuestPassword}}<span class="status">密码登录已关闭</span>{{end}}
             </div>
           </div>
-          <form method="post" action="/" class="settings-form" data-password-form="viewer" data-password-optional autocomplete="off">
+          <form id="access-form" method="post" action="/" class="settings-form" data-password-form="viewer" data-password-optional autocomplete="off">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="action" value="access-save">
             <input type="hidden" name="password_type" value="viewer">
@@ -547,12 +559,16 @@ const viewsHTML = `
           <div class="card-head">
             <div class="card-title"><span class="tile green">{{template "i-shield"}}</span><div class="card-title-text"><h2>安全设置</h2><p class="page-desc">配置登录保护与访问策略</p></div></div>
             <div class="head-tools">
-              {{if eq .SecurityNotice "saved_password"}}<span class="status online" role="status">安全设置与密码已保存</span>{{else if eq .SecurityNotice "saved"}}<span class="status online" role="status">安全设置已保存</span>{{else if eq .SecurityNotice "unblocked"}}<span class="status online" role="status">已解除 IP 封禁</span>{{else if eq .SecurityNotice "cleared"}}<span class="status online" role="status">已清空封禁列表</span>{{else if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
+              {{if eq .SecurityNotice "saved_password"}}<span class="status online" role="status">安全设置与密码已保存</span>{{else if eq .SecurityNotice "saved"}}<span class="status online" role="status">安全设置已保存</span>{{else if eq .SecurityNotice "notify_ok"}}<span class="status online" role="status">测试通知已发送</span>{{else if eq .SecurityNotice "restored"}}<span class="status online" role="status">配置已从备份恢复</span>{{else if eq .SecurityNotice "unblocked"}}<span class="status online" role="status">已解除 IP 封禁</span>{{else if eq .SecurityNotice "cleared"}}<span class="status online" role="status">已清空封禁列表</span>{{else if eq .PasswordUpdated "admin"}}<span class="status online" role="status">管理员密码已更新</span>{{end}}
               {{if .BruteEnabled}}<span class="status online">防爆破已启用</span>{{else}}<span class="status">防爆破已关闭</span>{{end}}
+              {{if .NotifyEnabled}}<span class="status online">通知已启用</span>{{end}}
               {{if len .BlockedIPs}}<span class="status danger">已封禁 {{len .BlockedIPs}} 个 IP</span>{{end}}
+              <form method="post" action="/" data-no-pjax><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn secondary sm" name="action" value="state-export">{{template "i-download"}}导出备份</button></form>
+              <button type="button" class="btn secondary sm" data-open-dialog="restore-dialog">{{template "i-upload"}}导入恢复</button>
             </div>
           </div>
-          <form method="post" action="/" class="settings-form" data-password-form="admin" data-password-optional autocomplete="off">
+          <form id="notify-test-form" method="post" action="/" hidden><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="notify-test"></form>
+          <form id="security-form" method="post" action="/" class="settings-form" data-password-form="admin" data-password-optional autocomplete="off">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="action" value="security-save">
             <input type="hidden" name="password_type" value="admin">
@@ -568,6 +584,34 @@ const viewsHTML = `
                 <label class="field"><span class="label">封禁时长（分钟）</span><input type="number" name="lock_minutes" value="{{.BruteLockMinutes}}" min="1" max="10080" required></label>
               </div>
             </div>
+            <div class="subhead">
+              <h3>事件通知</h3>
+              <div class="subhead-tools">
+                {{if .NotifyHasURL}}<button type="submit" class="btn secondary sm" form="notify-test-form">{{template "i-bell"}}发送测试</button>{{end}}
+              </div>
+            </div>
+            <div class="card-section form stack">
+              <div class="check-group">
+                <label class="check"><input type="checkbox" name="notify_enabled" {{if .NotifyEnabled}}checked{{end}}>启用事件通知</label>
+                <label class="check"><input type="checkbox" name="notify_device_offline" {{if .NotifyDeviceOffline}}checked{{end}}>设备离线告警</label>
+                <label class="check"><input type="checkbox" name="notify_pending_review" {{if .NotifyPendingReview}}checked{{end}}>新设备 / 访客待审核</label>
+                <label class="check"><input type="checkbox" name="notify_brute_ban" {{if .NotifyBruteBan}}checked{{end}}>登录防爆破封禁</label>
+              </div>
+              <div class="form-cols cols-3">
+                <label class="field"><span class="label">推送渠道</span>
+                  <span class="select"><select name="notify_channel">
+                    <option value="bark" {{if eq .NotifyChannel "bark"}}selected{{end}}>Bark 推送</option>
+                    <option value="webhook" {{if eq .NotifyChannel "webhook"}}selected{{end}}>通用 Webhook（飞书 / 自定义）</option>
+                  </select>{{template "i-chevron"}}</span>
+                </label>
+                <label class="field"><span class="label">推送地址</span>
+                  <input type="password" name="notify_url" autocomplete="new-password" maxlength="2048" placeholder="{{if .NotifyHasURL}}已配置（{{.NotifyURLMasked}}），留空保持不变{{else}}https://api.day.app/设备Key 或 Webhook URL{{end}}">
+                </label>
+                <label class="field"><span class="label">离线确认延迟（分钟）</span>
+                  <input type="number" name="notify_offline_delay" value="{{.NotifyOfflineDelay}}" min="0" max="60" required>
+                </label>
+              </div>
+            </div>
             <div class="subhead"><h3>管理员密码</h3><span class="subhead-hint">留空则不修改</span></div>
             <div class="card-section form stack">
               <div class="form-cols cols-3">
@@ -577,7 +621,7 @@ const viewsHTML = `
               </div>
             </div>
             <div class="save-bar">
-              <span class="save-hint">密码字段留空将保持原密码不变</span>
+              <span class="save-hint">密码与推送地址留空将保持原配置不变</span>
               <button class="btn primary" name="action" value="security-save">{{template "i-check"}}保存设置</button>
             </div>
           </form>
@@ -638,7 +682,7 @@ const viewsHTML = `
             </div>
             {{end}}
           </div>
-          <form method="post" action="/" class="settings-form" autocomplete="off">
+          <form id="updates-form" method="post" action="/" class="settings-form" autocomplete="off">
             <input type="hidden" name="csrf" value="{{.CSRF}}">
             <input type="hidden" name="action" value="update-save">
             <div class="subhead"><h3>热更新策略</h3></div>
@@ -811,6 +855,28 @@ const viewsHTML = `
     <div class="modal-foot">
       <button type="button" class="btn secondary sm" data-close-dialog>取消</button>
       <button class="btn primary sm" name="action" value="pipeline-save">保存流水线设置</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="restore-dialog" class="modal" aria-labelledby="restore-dialog-title">
+  <form method="post" action="/.lanrelay/restore" enctype="multipart/form-data" data-password-form="restore" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <div class="modal-head">
+      <h3 id="restore-dialog-title">导入恢复配置</h3>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="关闭">{{template "i-x"}}</button>
+    </div>
+    <div class="modal-body">
+      <div class="callout"><span class="callout-icon">{{template "i-alert"}}</span><div class="callout-body"><strong>将覆盖当前网关配置</strong><span>恢复前会自动留存旧状态备份文件，恢复后会吊销其他会话并同步设备路由。</span></div></div>
+      <label class="field"><span class="label">选择备份文件（.json）</span>
+        <input class="file-input" type="file" name="backup_file" accept=".json,application/json" required>
+      </label>
+      <label class="field"><span class="label">当前管理员密码</span>
+        <input type="password" data-password-name="current_password" {{if .LegacyPassword}}data-legacy-password{{else}}data-auth-salt="{{.AuthSalt}}" data-auth-nonce="{{.RestoreAuthNonce}}"{{end}} autocomplete="current-password" placeholder="输入当前管理员密码以确认恢复" required>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn secondary sm" data-close-dialog>取消</button>
+      <button class="btn danger sm">{{template "i-upload"}}确认覆盖恢复</button>
     </div>
   </form>
 </dialog>

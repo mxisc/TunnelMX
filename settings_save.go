@@ -92,6 +92,13 @@ func (a *app) saveSecuritySettings(w http.ResponseWriter, r *http.Request, sessi
 		http.Error(w, errMsg, http.StatusBadRequest)
 		return
 	}
+	a.mu.RLock()
+	previewNotify := a.effectiveNotifySettings()
+	a.mu.RUnlock()
+	if _, errMsg := parseNotifyForm(r, previewNotify); errMsg != "" {
+		http.Error(w, errMsg, http.StatusBadRequest)
+		return
+	}
 	newHash, adminHash, viewerHash, pwChanged, ok := a.validateOptionalPasswordChange(w, r, sessionID, "admin")
 	if !ok {
 		return
@@ -105,6 +112,7 @@ func (a *app) saveSecuritySettings(w http.ResponseWriter, r *http.Request, sessi
 		validSession = validSession && adminHash == a.data.AdminHash && viewerHash == a.data.ViewerHash
 	}
 	prevCfg := a.effectiveBruteForceSettings()
+	prevNotify := a.effectiveNotifySettings()
 	data := a.data
 	a.mu.RUnlock()
 	if !validSession {
@@ -116,7 +124,14 @@ func (a *app) saveSecuritySettings(w http.ResponseWriter, r *http.Request, sessi
 		return
 	}
 
+	nextNotify, errMsg := parseNotifyForm(r, prevNotify)
+	if errMsg != "" {
+		http.Error(w, errMsg, http.StatusBadRequest)
+		return
+	}
+
 	data.BruteForce = &cfg
+	data.Notify = &nextNotify
 	if pwChanged {
 		data.Sessions = nil
 		data.AdminHash = newHash
@@ -150,6 +165,17 @@ func (a *app) saveSecuritySettings(w http.ResponseWriter, r *http.Request, sessi
 			detail = fmt.Sprintf("已开启登录防爆破（%d 分钟内失败 %d 次封禁 %d 分钟）", cfg.WindowMins, cfg.MaxFailures, cfg.LockMinutes)
 		}
 		a.recordAudit("system", "info", "更新防爆破", "管理员", "", clientIP(r), detail)
+	}
+	if nextNotify != prevNotify {
+		detail := "已关闭事件通知"
+		if nextNotify.Enabled {
+			ch := "Bark"
+			if nextNotify.Channel == "webhook" {
+				ch = "Webhook"
+			}
+			detail = fmt.Sprintf("已开启 %s 事件通知（%s，离线延迟 %d 分钟）", ch, maskNotifyURL(nextNotify.URL), nextNotify.OfflineDelayMins)
+		}
+		a.recordAudit("system", "info", "更新通知", "管理员", maskNotifyURL(nextNotify.URL), clientIP(r), detail)
 	}
 	if pwChanged {
 		a.recordAudit("auth", "info", "修改密码", "管理员", "", clientIP(r), "已更新管理员密码，并吊销原有会话")

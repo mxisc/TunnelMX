@@ -300,6 +300,7 @@ func (a *app) finishOAuth(w http.ResponseWriter, r *http.Request, flow socialFlo
 			return
 		}
 		a.recordAudit("auth", "info", "访客登记", account.Name, displayHost, clientIP(r), "通过 "+providerLabel+" 首次登录（目标 "+displayHost+"），等待管理员审批")
+		a.notifyEvent("pending_review", "TunnelMX 新访客待审核", providerLabel+" 访客「"+account.Name+"」（来源 "+clientIP(r)+"）申请访问 "+displayHost+"，请前往后台审批")
 	}
 	a.saveMu.Unlock()
 

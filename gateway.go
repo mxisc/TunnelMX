@@ -48,6 +48,8 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			a.deviceRoutesEndpoint(w, r)
 		case internal + "build":
 			serveBrowserPage(w, r, a.buildHTTP, a.panel)
+		case internal + "restore":
+			serveBrowserPage(w, r, a.restoreStateHTTP, a.panel)
 		case internal + "app.css":
 			serveAppStyle(w, r)
 		case internal + "password.js":
@@ -110,6 +112,12 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 TunnelMX 客户端连接", http.StatusBadRequest)
 			return
 		}
+		if mapping.Paused {
+			a.mu.Unlock()
+			w.Header().Set("Cache-Control", "no-store")
+			writeBrowserError(w, r, "映射已暂停", http.StatusServiceUnavailable)
+			return
+		}
 		if a.data.Devices[mapping.Device].Paused {
 			a.mu.Unlock()
 			w.Header().Set("Cache-Control", "no-store")
@@ -147,6 +155,7 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := a.valid(readSession(r), mapping.Revision, false)
+	routePaused := mapping.Paused
 	paused := a.data.Devices[mapping.Device].Paused
 	tunnel := a.tunnels[mapping.Device]
 	target := a.routeTargets[hostname]
@@ -155,6 +164,11 @@ func (a *app) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if target != nil && target.Scheme == "tcp" {
 		w.Header().Set("Cache-Control", "no-store")
 		writeBrowserError(w, r, "此域名为 TCP 隧道映射，请使用 TunnelMX 客户端连接", http.StatusBadRequest)
+		return
+	}
+	if routePaused {
+		w.Header().Set("Cache-Control", "no-store")
+		writeBrowserError(w, r, "映射已暂停", http.StatusServiceUnavailable)
 		return
 	}
 	if paused {
@@ -262,6 +276,7 @@ func (a *app) checkLoginPassword(r *http.Request, scope, target, hash, password 
 				banDetail = fmt.Sprintf("访问 %s %s", target, banDetail)
 			}
 			a.recordAudit("auth", "error", "触发封禁", actor, target, ip, banDetail)
+			a.notifyEvent("brute_ban", "TunnelMX 触发登录封禁", fmt.Sprintf("来源 %s（%s）%s", ip, actor, banDetail))
 			return http.StatusTooManyRequests, "登录失败，请稍后再试"
 		}
 		return http.StatusUnauthorized, "密码不正确"
@@ -421,11 +436,13 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+	peerIP := clientIP(r)
 	localTLS := hasCapability(r.Header.Get("X-Lanrelay-Caps"), agentCapLocalTLS)
 	tunnel := &deviceTunnel{
 		session:     session,
 		version:     sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Version")),
 		platform:    sanitizeHeaderToken(r.Header.Get("X-Lanrelay-Platform")),
+		peerIP:      peerIP,
 		localTLS:    localTLS,
 		connectedAt: time.Now(),
 		activeConns: make(map[net.Conn]activeStreamMeta),
@@ -434,11 +451,19 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 		if a.isDevicePaused(id) {
 			return nil, errors.New("device tunnel paused")
 		}
+		var routeHost string
+		if info, ok := ctx.Value(proxyRouteKey{}).(proxyRoute); ok {
+			routeHost = info.publicHost
+			if host, _, err := net.SplitHostPort(routeHost); err == nil {
+				routeHost = host
+			}
+			routeHost = strings.ToLower(routeHost)
+		}
 		conn, err := openTarget(ctx, session, targetAddr)
 		if err != nil {
 			return nil, err
 		}
-		return tunnel.trackConn(conn), nil
+		return tunnel.trackStream(conn, routeHost, ""), nil
 	}
 	transport := &http.Transport{
 		MaxIdleConns:          256,
@@ -493,16 +518,18 @@ func (a *app) connect(w http.ResponseWriter, r *http.Request) {
 	if detail != "" {
 		onlineDetail += "（" + detail + "）"
 	}
-	peerIP := clientIP(r)
+	a.cancelOfflineNotify(id)
 	a.recordAudit("device", "info", "上线连接", "设备", deviceName, peerIP, onlineDetail)
 	<-session.CloseChan()
 	a.mu.Lock()
 	if a.tunnels[id] == tunnel {
 		delete(a.tunnels, id)
+		a.deviceLastSeen[id] = time.Now()
 	}
 	a.mu.Unlock()
 	log.Printf("device %s disconnected", id)
 	a.recordAudit("device", "info", "断开离线", "设备", deviceName, peerIP, "设备「"+deviceName+"」断开隧道连接")
+	a.scheduleOfflineNotify(id, deviceName, peerIP)
 }
 
 func isCacheableStaticResponse(res *http.Response) bool {
@@ -772,7 +799,7 @@ func (a *app) deviceRoutesEndpoint(w http.ResponseWriter, r *http.Request) {
 	if valid {
 		routes = make([]deviceRouteItem, 0)
 		for host, mapping := range a.data.Routes {
-			if mapping.Device == id && !strings.HasPrefix(mapping.Target, "tcp://") {
+			if mapping.Device == id && !mapping.Paused && !strings.HasPrefix(mapping.Target, "tcp://") {
 				routes = append(routes, deviceRouteItem{
 					Hostname: host,
 					URL:      "https://" + host,
